@@ -10,14 +10,17 @@ import {
   Wifi,
 } from "lucide-react";
 import { SpeedUnit, SystemMetrics, formatBytes, formatSpeed } from "../types";
+import { LangCode, TEXT } from "../i18n";
 
 interface Props {
   metrics: SystemMetrics;
   unit: SpeedUnit;
   speedHistory: { up: number; down: number }[];
+  lang: LangCode;
 }
 
-export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory }) => {
+export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory, lang }) => {
+  const t = TEXT[lang];
   const maxVal = Math.max(
     1024 * 16,
     ...speedHistory.map((p) => Math.max(p.up, p.down))
@@ -34,19 +37,15 @@ export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory }) =
       return { x, y };
     });
 
-  const buildLinePath = (pts: { x: number; y: number }[]) => {
-    if (pts.length < 2) return "";
-    return pts
-      .map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-      .join(" ");
-  };
+  const buildLinePath = (pts: { x: number; y: number }[]) =>
+    pts.length < 2
+      ? ""
+      : pts.map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
 
   const buildAreaPath = (pts: { x: number; y: number }[]) => {
     if (pts.length < 2) return "";
     const line = buildLinePath(pts);
-    const last = pts[pts.length - 1];
-    const first = pts[0];
-    return `${line} L${last.x.toFixed(1)},${H} L${first.x.toFixed(1)},${H} Z`;
+    return `${line} L${pts[pts.length - 1].x.toFixed(1)},${H} L${pts[0].x.toFixed(1)},${H} Z`;
   };
 
   const downPts = getPoints((p) => p.down);
@@ -63,20 +62,21 @@ export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory }) =
 
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            实时系统监控
+            {t.overview.title}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            关闭此窗口后自动释放全部界面内存，任务栏继续以极低占用常驻运行
+            {t.overview.subtitle}
           </p>
         </div>
         <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300">
           <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
-          <Wifi className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-          <span className="max-w-[220px] truncate">{metrics.active_adapter_name || "检测中..."}</span>
+          <Wifi className="h-3.5 w-3.5 text-[#2563EB] dark:text-blue-400" />
+          <span className="max-w-[220px] truncate">
+            {metrics.active_adapter_name || t.overview.detecting}
+          </span>
         </div>
       </div>
 
@@ -88,12 +88,14 @@ export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory }) =
               <ArrowUp className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">实时上传</div>
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                {t.overview.liveUp}
+              </div>
               <div className="font-mono text-2xl font-bold tracking-tight text-[#2563EB] dark:text-blue-400">
                 {formatSpeed(metrics.upload_bps, unit)}
               </div>
               <div className="text-[11px] text-slate-500">
-                今日 {formatBytes(metrics.today_upload_bytes)}
+                {t.common.today} {formatBytes(metrics.today_upload_bytes)}
               </div>
             </div>
           </div>
@@ -103,32 +105,35 @@ export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory }) =
               <ArrowDown className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">实时下载</div>
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                {t.overview.liveDown}
+              </div>
               <div className="font-mono text-2xl font-bold tracking-tight text-cyan-600 dark:text-cyan-300">
                 {formatSpeed(metrics.download_bps, unit)}
               </div>
               <div className="text-[11px] text-slate-500">
-                今日 {formatBytes(metrics.today_download_bytes)}
+                {t.common.today} {formatBytes(metrics.today_download_bytes)}
               </div>
             </div>
           </div>
 
           <div className="flex flex-col items-end justify-center text-right">
             <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              量程 {formatSpeed(maxVal, unit)}
+              {t.overview.scale} {formatSpeed(maxVal, unit)}
             </span>
             <div className="mt-2 flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-cyan-500 dark:bg-cyan-300" /> 下载
+                <span className="h-2 w-2 rounded-full bg-cyan-500 dark:bg-cyan-300" />{" "}
+                {t.common.download}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#2563EB] dark:bg-blue-400" /> 上传
+                <span className="h-2 w-2 rounded-full bg-[#2563EB] dark:bg-blue-400" />{" "}
+                {t.common.upload}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Gradient SVG Area Chart */}
         <div className="mt-4 overflow-hidden rounded-xl border border-slate-200/75 bg-gradient-to-b from-slate-50/90 to-white p-2 dark:border-slate-800/70 dark:from-slate-950/80 dark:to-slate-950/40">
           <svg viewBox={`0 0 ${W} ${H}`} className="h-32 w-full" preserveAspectRatio="none">
             <defs>
@@ -178,65 +183,67 @@ export const LiveOverview: React.FC<Props> = ({ metrics, unit, speedHistory }) =
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <RingMetricCard
           icon={<Cpu className="h-4 w-4 text-amber-500 dark:text-amber-400" />}
-          title="处理器 (CPU)"
+          title={t.overview.cpu}
           value={`${metrics.cpu_percent.toFixed(1)}%`}
           percent={metrics.cpu_percent}
           strokeColor="#F59E0B"
           subLeft={
             metrics.cpu_temp_c !== null
-              ? `封装温度 ${metrics.cpu_temp_c.toFixed(0)}°C`
-              : "无驱动模式 (可接入 LHM)"
+              ? `${t.overview.cpuTemp} ${metrics.cpu_temp_c.toFixed(0)}°C`
+              : t.overview.cpuTempNoDriver
           }
-          subRight="实时总负载"
+          subRight={t.overview.cpuLoad}
         />
 
         <RingMetricCard
           icon={<MemoryStick className="h-4 w-4 text-purple-500 dark:text-purple-400" />}
-          title="物理内存 (RAM)"
+          title={t.overview.ram}
           value={`${metrics.mem_percent.toFixed(1)}%`}
           percent={metrics.mem_percent}
           strokeColor="#A855F7"
-          subLeft={`已用 ${memUsedGb} GB`}
-          subRight={`总计 ${memTotalGb} GB`}
+          subLeft={`${t.overview.used} ${memUsedGb} GB`}
+          subRight={`${t.overview.total} ${memTotalGb} GB`}
         />
 
         <RingMetricCard
           icon={<Monitor className="h-4 w-4 text-rose-500 dark:text-rose-400" />}
-          title={metrics.gpu_name || "图形处理器 (GPU)"}
+          title={metrics.gpu_name || t.overview.gpuFallback}
           value={metrics.gpu_percent !== null ? `${metrics.gpu_percent.toFixed(0)}%` : "N/A"}
           percent={metrics.gpu_percent ?? 0}
           strokeColor="#F43F5E"
           subLeft={
             metrics.gpu_temp_c !== null
-              ? `GPU 温度 ${metrics.gpu_temp_c.toFixed(0)}°C`
-              : "温度不可用"
+              ? `${t.overview.gpuTemp} ${metrics.gpu_temp_c.toFixed(0)}°C`
+              : t.overview.tempUnavailable
           }
           subRight={
             metrics.gpu_mem_used_mb !== null && metrics.gpu_mem_total_mb !== null
-              ? `显存 ${(metrics.gpu_mem_used_mb / 1024).toFixed(1)} / ${(metrics.gpu_mem_total_mb / 1024).toFixed(1)} GB`
-              : "通用模式"
+              ? `${t.overview.vram} ${(metrics.gpu_mem_used_mb / 1024).toFixed(1)} / ${(metrics.gpu_mem_total_mb / 1024).toFixed(1)} GB`
+              : t.overview.genericMode
           }
         />
 
         <RingMetricCard
           icon={<HardDrive className="h-4 w-4 text-blue-500 dark:text-blue-400" />}
-          title="磁盘吞吐 (Disk)"
+          title={t.overview.disk}
           value={`${metrics.disk_active_percent.toFixed(0)}%`}
           percent={metrics.disk_active_percent}
           strokeColor="#3B82F6"
-          subLeft={`读 ${formatSpeed(metrics.disk_read_bps, "bytes_per_sec")}`}
-          subRight={`写 ${formatSpeed(metrics.disk_write_bps, "bytes_per_sec")}`}
+          subLeft={`${t.overview.read} ${formatSpeed(metrics.disk_read_bps, "bytes_per_sec")}`}
+          subRight={`${t.overview.write} ${formatSpeed(metrics.disk_write_bps, "bytes_per_sec")}`}
         />
       </div>
 
-      {/* Temperature Source Status Bar */}
       <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white/85 px-4 py-2.5 text-xs text-slate-600 shadow-2xs dark:border-slate-800/70 dark:bg-slate-900/55 dark:text-slate-400">
         <div className="flex items-center gap-2">
           <Thermometer className="h-4 w-4 text-orange-500 dark:text-orange-400" />
-          <span>硬件温度数据源：{metrics.temp_source}</span>
+          <span>
+            {t.overview.tempSource}
+            {metrics.temp_source || t.overview.detecting}
+          </span>
         </div>
         <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-          零内核驱动 · 免管理员
+          {t.overview.driverlessBadge}
         </span>
       </div>
     </div>
@@ -284,7 +291,6 @@ const RingMetricCard: React.FC<CardProps> = ({
         </div>
       </div>
 
-      {/* Circular Ring Gauge */}
       <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
         <svg className="h-14 w-14 -rotate-90" viewBox="0 0 52 52">
           <circle

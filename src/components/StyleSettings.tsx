@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { AppConfig, SystemMetrics, TaskbarConfig, formatSpeed } from "../types";
+import { LangCode, TEXT } from "../i18n";
 
 interface Props {
   config: AppConfig;
   metrics: SystemMetrics;
   isDark: boolean;
+  lang: LangCode;
   onUpdate: (next: AppConfig) => void;
 }
 
@@ -17,7 +20,8 @@ const FONT_PRESETS = [
   { value: "Arial", label: "Arial" },
 ];
 
-export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpdate }) => {
+export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, lang, onUpdate }) => {
+  const t = TEXT[lang];
   const tb = config.taskbar;
   const [previewDarkBar, setPreviewDarkBar] = useState(isDark);
 
@@ -33,23 +37,23 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
   };
 
   const toggleItems: { key: keyof TaskbarConfig; label: string; colorKey: keyof TaskbarConfig }[] = [
-    { key: "show_net", label: "网络速率 (↑↓)", colorKey: "color_down" },
-    { key: "show_cpu", label: "CPU 使用率", colorKey: "color_cpu" },
-    { key: "show_mem", label: "内存使用率", colorKey: "color_mem" },
-    { key: "show_gpu", label: "GPU 使用率", colorKey: "color_gpu" },
-    { key: "show_disk", label: "磁盘吞吐", colorKey: "color_disk" },
-    { key: "show_temp", label: "硬件温度", colorKey: "color_temp" },
+    { key: "show_net", label: t.style.itemNet, colorKey: "color_down" },
+    { key: "show_cpu", label: t.style.itemCpu, colorKey: "color_cpu" },
+    { key: "show_mem", label: t.style.itemMem, colorKey: "color_mem" },
+    { key: "show_gpu", label: t.style.itemGpu, colorKey: "color_gpu" },
+    { key: "show_disk", label: t.style.itemDisk, colorKey: "color_disk" },
+    { key: "show_temp", label: t.style.itemTemp, colorKey: "color_temp" },
   ];
 
   const colorPickers: { key: keyof TaskbarConfig; label: string }[] = [
-    { key: "color_up", label: "上传颜色" },
-    { key: "color_down", label: "下载颜色" },
-    { key: "color_cpu", label: "CPU 颜色" },
-    { key: "color_mem", label: "内存颜色" },
-    { key: "color_gpu", label: "GPU 颜色" },
-    { key: "color_disk", label: "磁盘颜色" },
-    { key: "color_temp", label: "温度颜色" },
-    { key: "color_label", label: "标签文字" },
+    { key: "color_up", label: t.style.cUp },
+    { key: "color_down", label: t.style.cDown },
+    { key: "color_cpu", label: t.style.cCpu },
+    { key: "color_mem", label: t.style.cMem },
+    { key: "color_gpu", label: t.style.cGpu },
+    { key: "color_disk", label: t.style.cDisk },
+    { key: "color_temp", label: t.style.cTemp },
+    { key: "color_label", label: t.style.cLabel },
   ];
 
   const cn = tb.label_style === "chinese";
@@ -74,17 +78,19 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
     });
   }
   if (tb.show_cpu) {
+    const hot = tb.enable_alerts && metrics.cpu_percent >= tb.alert_cpu_percent;
     previewCells.push({
       label: cn ? "CPU:" : "CPU",
       val: `${metrics.cpu_percent.toFixed(0)}%`,
-      color: tb.uniform_color ? uniformText : tb.color_cpu,
+      color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_cpu,
     });
   }
   if (tb.show_mem) {
+    const hot = tb.enable_alerts && metrics.mem_percent >= tb.alert_mem_percent;
     previewCells.push({
       label: cn ? "内存:" : "MEM",
       val: `${metrics.mem_percent.toFixed(0)}%`,
-      color: tb.uniform_color ? uniformText : tb.color_mem,
+      color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_mem,
     });
   }
   if (tb.show_gpu) {
@@ -102,47 +108,48 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
     });
   }
   if (tb.show_temp) {
-    const t = metrics.cpu_temp_c ?? metrics.gpu_temp_c;
+    const tempVal = metrics.cpu_temp_c ?? metrics.gpu_temp_c;
+    const hot = tb.enable_alerts && tempVal !== null && tempVal >= tb.alert_temp_c;
     previewCells.push({
       label: cn ? "温度:" : "TMP",
-      val: t !== null ? `${t.toFixed(0)}°C` : "--°C",
-      color: tb.uniform_color ? uniformText : tb.color_temp,
+      val: tempVal !== null ? `${tempVal.toFixed(0)}°C` : "--°C",
+      color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_temp,
     });
   }
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">任务栏外观与位置</h1>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-          所有修改都会实时热更新到 Windows 任务栏并自动保存至配置文件
-        </p>
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+          {t.style.title}
+        </h1>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t.style.subtitle}</p>
       </div>
 
       {/* Live Preview Strip */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
         <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>实时任务栏样式预览</span>
+          <span>{t.style.previewTitle}</span>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setPreviewDarkBar(false)}
               className={`rounded px-2 py-0.5 text-[11px] transition ${
                 !previewDarkBar
-                  ? "bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950"
+                  ? "bg-[#2563EB] text-white"
                   : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
               }`}
             >
-              浅色底预览
+              {t.style.previewLight}
             </button>
             <button
               onClick={() => setPreviewDarkBar(true)}
               className={`rounded px-2 py-0.5 text-[11px] transition ${
                 previewDarkBar
-                  ? "bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950"
+                  ? "bg-[#2563EB] text-white"
                   : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
               }`}
             >
-              深色底预览
+              {t.style.previewDark}
             </button>
           </div>
         </div>
@@ -233,25 +240,41 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
       {/* Master Controls & Display Items */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
-          <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">基础显示项</h2>
+          <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">
+            {t.style.basicSection}
+          </h2>
 
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-700 dark:text-slate-300">启用任务栏嵌入窗口</span>
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="text-xs text-slate-700 dark:text-slate-300">
+              {t.style.enableTaskbar}
+            </span>
             <input
               type="checkbox"
               checked={tb.enabled}
               onChange={(e) => patchTaskbar({ enabled: e.target.checked })}
-              className="h-4 w-4 accent-sky-600 dark:accent-sky-500"
+              className="h-4 w-4 accent-[#2563EB]"
             />
-          </div>
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="text-xs text-slate-700 dark:text-slate-300">
+              {t.style.enableTooltip}
+            </span>
+            <input
+              type="checkbox"
+              checked={tb.show_tooltip}
+              onChange={(e) => patchTaskbar({ show_tooltip: e.target.checked })}
+              className="h-4 w-4 accent-[#2563EB]"
+            />
+          </label>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-700 dark:text-slate-300">排列方式</span>
+            <span className="text-xs text-slate-700 dark:text-slate-300">{t.style.layout}</span>
             <div className="flex gap-1.5">
               {(
                 [
-                  ["two_row", "双行紧凑"],
-                  ["single_row", "单行平铺"],
+                  ["two_row", t.style.twoRow],
+                  ["single_row", t.style.singleRow],
                 ] as const
               ).map(([val, lbl]) => (
                 <button
@@ -259,7 +282,7 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
                   onClick={() => patchTaskbar({ layout: val })}
                   className={`rounded-lg px-2.5 py-1 text-xs transition ${
                     tb.layout === val
-                      ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                      ? "bg-[#2563EB] font-medium text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                   }`}
                 >
@@ -270,60 +293,64 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-700 dark:text-slate-300">标签风格</span>
+            <span className="text-xs text-slate-700 dark:text-slate-300">
+              {t.style.labelStyle}
+            </span>
             <div className="flex gap-1.5">
               <button
                 onClick={() => patchTaskbar({ label_style: "chinese" })}
                 className={`rounded-lg px-2.5 py-1 text-xs transition ${
                   tb.label_style === "chinese"
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
-                中文 (上传/内存)
+                {t.style.labelCn}
               </button>
               <button
                 onClick={() => patchTaskbar({ label_style: "compact" })}
                 className={`rounded-lg px-2.5 py-1 text-xs transition ${
                   tb.label_style === "compact"
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
-                极简 (↑/MEM)
+                {t.style.labelCompact}
               </button>
             </div>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-700 dark:text-slate-300">停靠基准位置</span>
+            <span className="text-xs text-slate-700 dark:text-slate-300">
+              {t.style.dockAnchor}
+            </span>
             <div className="flex gap-1.5">
               <button
                 onClick={() => patchTaskbar({ align_right: true })}
                 className={`rounded-lg px-2.5 py-1 text-xs transition ${
                   tb.align_right
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
-                托盘左侧 (右对齐)
+                {t.style.dockRight}
               </button>
               <button
                 onClick={() => patchTaskbar({ align_right: false })}
                 className={`rounded-lg px-2.5 py-1 text-xs transition ${
                   !tb.align_right
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
-                任务栏左侧
+                {t.style.dockLeft}
               </button>
             </div>
           </div>
 
           <div className="pt-1">
             <div className="mb-2 text-xs text-slate-500 dark:text-slate-400">
-              勾选需要显示在任务栏的指标
+              {t.style.itemsHint}
             </div>
             <div className="grid grid-cols-2 gap-2">
               {toggleItems.map((item) => {
@@ -334,7 +361,7 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
                     onClick={() => patchTaskbar({ [item.key]: !active } as Partial<TaskbarConfig>)}
                     className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition ${
                       active
-                        ? "border-sky-500/50 bg-sky-500/8 text-slate-900 dark:bg-sky-500/10 dark:text-slate-100"
+                        ? "border-[#2563EB]/50 bg-[#2563EB]/8 text-slate-900 dark:bg-blue-500/12 dark:text-slate-100"
                         : "border-slate-200 bg-slate-50/70 text-slate-500 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400 dark:hover:border-slate-700"
                     }`}
                   >
@@ -354,15 +381,17 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
 
         {/* Font & Position Sliders */}
         <div className="space-y-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
-          <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">字体与位置微调</h2>
+          <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">
+            {t.style.fontPosSection}
+          </h2>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-slate-700 dark:text-slate-300">字体</span>
+            <span className="text-xs text-slate-700 dark:text-slate-300">{t.style.font}</span>
             <div className="flex items-center gap-2">
               <select
                 value={tb.font_family}
                 onChange={(e) => patchTaskbar({ font_family: e.target.value })}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
               >
                 {!FONT_PRESETS.some((f) => f.value === tb.font_family) && (
                   <option value={tb.font_family}>{tb.font_family}</option>
@@ -378,15 +407,15 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
                   type="checkbox"
                   checked={tb.font_bold}
                   onChange={(e) => patchTaskbar({ font_bold: e.target.checked })}
-                  className="accent-sky-600 dark:accent-sky-500"
+                  className="accent-[#2563EB]"
                 />
-                粗体
+                {t.style.bold}
               </label>
             </div>
           </div>
 
           <SliderRow
-            label="字号 (pt)"
+            label={t.style.fontSize}
             value={tb.font_size}
             min={7}
             max={16}
@@ -394,7 +423,7 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
             onChange={(v) => patchTaskbar({ font_size: v })}
           />
           <SliderRow
-            label="水平偏移 (避开图标或对齐)"
+            label={t.style.offsetX}
             value={tb.horizontal_offset}
             min={-600}
             max={600}
@@ -402,7 +431,7 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
             onChange={(v) => patchTaskbar({ horizontal_offset: v })}
           />
           <SliderRow
-            label="垂直微调"
+            label={t.style.offsetY}
             value={tb.vertical_offset}
             min={-12}
             max={12}
@@ -410,7 +439,7 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
             onChange={(v) => patchTaskbar({ vertical_offset: v })}
           />
           <SliderRow
-            label="列间距"
+            label={t.style.spacing}
             value={tb.item_spacing}
             min={4}
             max={28}
@@ -418,7 +447,7 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
             onChange={(v) => patchTaskbar({ item_spacing: v })}
           />
           <SliderRow
-            label="背景不透明度 (0=全透明)"
+            label={t.style.bgOpacity}
             value={tb.bg_opacity}
             min={0}
             max={240}
@@ -428,28 +457,92 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, onUpda
         </div>
       </div>
 
+      {/* High-Load Restrained Color Alerts */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
+              <AlertTriangle className="h-4 w-4 text-rose-500" />
+              <span>{t.style.alertSection}</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {t.style.alertDesc}
+            </p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={tb.enable_alerts}
+              onChange={(e) => patchTaskbar({ enable_alerts: e.target.checked })}
+              className="accent-[#2563EB]"
+            />
+            {t.style.enableAlerts}
+          </label>
+        </div>
+
+        <div
+          className={`grid grid-cols-1 gap-4 sm:grid-cols-4 ${tb.enable_alerts ? "" : "pointer-events-none opacity-45"}`}
+        >
+          <SliderRow
+            label={t.style.alertCpu}
+            value={tb.alert_cpu_percent}
+            min={50}
+            max={100}
+            unit="%"
+            onChange={(v) => patchTaskbar({ alert_cpu_percent: v })}
+          />
+          <SliderRow
+            label={t.style.alertMem}
+            value={tb.alert_mem_percent}
+            min={50}
+            max={100}
+            unit="%"
+            onChange={(v) => patchTaskbar({ alert_mem_percent: v })}
+          />
+          <SliderRow
+            label={t.style.alertTemp}
+            value={tb.alert_temp_c}
+            min={45}
+            max={110}
+            unit="°C"
+            onChange={(v) => patchTaskbar({ alert_temp_c: v })}
+          />
+          <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300">
+            <span>{t.style.alertColor}</span>
+            <input
+              type="color"
+              value={tb.color_alert}
+              onChange={(e) => patchTaskbar({ color_alert: e.target.value.toUpperCase() })}
+              className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
+            />
+          </label>
+        </div>
+      </div>
+
       {/* Colors */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">配色自定义</h2>
+          <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">
+            {t.style.colorSection}
+          </h2>
           <div className="flex items-center gap-4">
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={tb.uniform_color}
                 onChange={(e) => patchTaskbar({ uniform_color: e.target.checked })}
-                className="accent-sky-600 dark:accent-sky-500"
+                className="accent-[#2563EB]"
               />
-              原版统一纯色（浅黑 / 深白）
+              {t.style.uniformColor}
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={tb.follow_system_theme}
                 onChange={(e) => patchTaskbar({ follow_system_theme: e.target.checked })}
-                className="accent-sky-600 dark:accent-sky-500"
+                className="accent-[#2563EB]"
               />
-              跟随系统深浅色
+              {t.style.followTheme}
             </label>
           </div>
         </div>
@@ -489,7 +582,7 @@ const SliderRow: React.FC<{
   <div>
     <div className="mb-1 flex items-center justify-between text-xs">
       <span className="text-slate-700 dark:text-slate-300">{label}</span>
-      <span className="font-mono text-sky-600 dark:text-sky-400">
+      <span className="font-mono text-[#2563EB] dark:text-blue-400">
         {value}
         {unit}
       </span>
@@ -500,7 +593,7 @@ const SliderRow: React.FC<{
       max={max}
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
-      className="w-full accent-sky-600 dark:accent-sky-500"
+      className="w-full accent-[#2563EB]"
     />
   </div>
 );

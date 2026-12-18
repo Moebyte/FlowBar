@@ -237,12 +237,13 @@ pub fn run_daemon() {
 
                 loop {
                     let ui_open = Instant::now() < *ui_ts.lock();
-                    let (interval_ms, selected_if, lhm_url, needs) = {
+                    let (interval_ms, selected_if, lhm_url, hide_fs, needs) = {
                         let c = cfg_s.read();
                         (
                             c.general.refresh_interval_ms,
                             c.general.selected_interface.clone(),
                             c.general.lhm_url.clone(),
+                            c.general.hide_in_fullscreen,
                             CollectNeeds {
                                 need_disk: ui_open || c.taskbar.show_disk,
                                 need_gpu_temp: ui_open || c.taskbar.show_gpu || c.taskbar.show_temp,
@@ -250,8 +251,19 @@ pub fn run_daemon() {
                         )
                     };
 
+                    // When fullscreen game/video is active and dashboard is closed, pause heavy
+                    // GPU/Disk polling while keeping lightweight network traffic accounting active.
+                    let paused_fs = hide_fs
+                        && !ui_open
+                        && crate::taskbar::layout::is_fullscreen_app_active();
+                    let effective_needs = if paused_fs {
+                        CollectNeeds::default()
+                    } else {
+                        needs
+                    };
+
                     let (mut sample, adapters, d_up, d_down) =
-                        collector.collect(selected_if.as_deref(), &lhm_url, needs);
+                        collector.collect(selected_if.as_deref(), &lhm_url, effective_needs);
 
                     {
                         let mut store = trf_s.lock();

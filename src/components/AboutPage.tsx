@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AppConfig } from "../types";
+import { LangCode, TEXT } from "../i18n";
 import { FlowBarIcon, FlowBarWordmark, MoebyteBadge } from "./BrandLogos";
 
 interface RuntimeInfo {
@@ -29,6 +30,7 @@ interface UpdateResult {
 
 interface Props {
   config: AppConfig;
+  lang: LangCode;
   onUpdate: (next: AppConfig) => void;
 }
 
@@ -43,7 +45,8 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
+export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
+  const t = TEXT[lang];
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [repoDraft, setRepoDraft] = useState(config.general.update_repo || "Moebyte/FlowBar");
   const [updateState, setUpdateState] = useState<UpdateResult>({ status: "idle" });
@@ -58,7 +61,7 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
       .catch(() => {});
   }, []);
 
-  const currentVersion = runtime?.version || "0.1.0";
+  const currentVersion = runtime?.version || "0.2.0";
   const repoSlug = (config.general.update_repo || "Moebyte/FlowBar").trim();
 
   const openUrl = (url: string) => {
@@ -66,7 +69,10 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
   };
 
   const handleSaveRepo = () => {
-    const cleaned = repoDraft.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "");
+    const cleaned = repoDraft
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, "")
+      .replace(/\/+$/, "");
     onUpdate({
       ...config,
       general: { ...config.general, update_repo: cleaned || "Moebyte/FlowBar" },
@@ -80,7 +86,10 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
     if (!targetRepo.includes("/")) {
       setUpdateState({
         status: "error",
-        message: "仓库格式应为 用户名/仓库名（例如 Moebyte/FlowBar）",
+        message:
+          lang === "zh"
+            ? "仓库格式应为 用户名/仓库名（例如 Moebyte/FlowBar）"
+            : "Repository must be in owner/repo format (e.g. Moebyte/FlowBar)",
       });
       return;
     }
@@ -99,14 +108,20 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
       if (resp.status === 404) {
         setUpdateState({
           status: "error",
-          message: `尚未在 GitHub (${targetRepo}) 检测到已发布的 Release 版本`,
+          message:
+            lang === "zh"
+              ? `尚未在 GitHub (${targetRepo}) 检测到已发布的 Release 版本`
+              : `No published GitHub Release found for ${targetRepo}`,
         });
         return;
       }
       if (!resp.ok) {
         setUpdateState({
           status: "error",
-          message: `检查更新失败（HTTP ${resp.status}），请稍后重试`,
+          message:
+            lang === "zh"
+              ? `检查更新失败（HTTP ${resp.status}），请稍后重试`
+              : `Update check failed (HTTP ${resp.status})`,
         });
         return;
       }
@@ -118,7 +133,10 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
       };
       const latest = (data.tag_name || "").trim();
       if (!latest) {
-        setUpdateState({ status: "error", message: "未解析到有效版本号" });
+        setUpdateState({
+          status: "error",
+          message: lang === "zh" ? "未解析到有效版本号" : "No valid version tag found",
+        });
         return;
       }
 
@@ -133,14 +151,17 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
         setUpdateState({
           status: "up_to_date",
           latestVersion: latest,
-          message: `当前 v${currentVersion} 已是最新版本`,
+          message: t.about.upToDate(currentVersion),
         });
       }
     } catch {
       clearTimeout(timer);
       setUpdateState({
         status: "error",
-        message: "连接 GitHub 超时或网络不可达，请检查网络/代理设置",
+        message:
+          lang === "zh"
+            ? "连接 GitHub 超时或网络不可达，请检查网络/代理设置"
+            : "Unable to reach GitHub. Please check your network or proxy.",
       });
     }
   };
@@ -149,11 +170,9 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          关于 FlowBar
+          {t.about.title}
         </h1>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-          版本信息、出品方、在线更新与开源致谢
-        </p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t.about.subtitle}</p>
       </div>
 
       {/* Product Hero Card */}
@@ -169,13 +188,11 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
                 </span>
                 {runtime && (
                   <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    {runtime.is_portable ? "绿色便携版" : "标准安装版"}
+                    {runtime.is_portable ? t.common.portableMode : t.common.installedMode}
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                轻量、零内核驱动、单文件双进程隔离的 Windows 10 / 11 任务栏系统与网络监控工具
-              </p>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{t.about.tagline}</p>
             </div>
           </div>
 
@@ -184,7 +201,7 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Github className="h-4 w-4" />
-            <span>项目主页</span>
+            <span>{t.about.homepage}</span>
             <ExternalLink className="h-3 w-3 opacity-60" />
           </button>
         </div>
@@ -196,10 +213,10 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
             <div className="h-6 w-px bg-slate-200 dark:bg-slate-700" />
             <div>
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                出品方 / Publisher
+                {t.about.publisherTitle}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Designed &amp; Built by Moebyte · MIT Open Source License
+                {t.about.publisherSub}
               </div>
             </div>
           </div>
@@ -216,10 +233,10 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
           <div>
             <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-slate-100">
               <CloudDownload className="h-4 w-4 text-[#2563EB] dark:text-blue-400" />
-              <span>在线检查更新</span>
+              <span>{t.about.updateTitle}</span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              通过 GitHub Releases API 检测新版本（自动跟随系统网络代理）
+              {t.about.updateDesc}
             </p>
           </div>
           <button
@@ -230,11 +247,10 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
             <RefreshCw
               className={`h-3.5 w-3.5 ${updateState.status === "checking" ? "animate-spin" : ""}`}
             />
-            <span>{updateState.status === "checking" ? "正在检查..." : "检查更新"}</span>
+            <span>{updateState.status === "checking" ? t.about.checking : t.about.checkBtn}</span>
           </button>
         </div>
 
-        {/* Update Status Banner */}
         {updateState.status === "up_to_date" && (
           <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -247,14 +263,14 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#2563EB] dark:text-blue-300">
                 <Sparkles className="h-4 w-4" />
-                <span>发现新版本 {updateState.latestVersion}！</span>
+                <span>{t.about.foundNew(updateState.latestVersion || "")}</span>
               </div>
               {updateState.releaseUrl && (
                 <button
                   onClick={() => openUrl(updateState.releaseUrl!)}
                   className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
                 >
-                  <span>前往下载</span>
+                  <span>{t.about.goDownload}</span>
                   <ExternalLink className="h-3 w-3" />
                 </button>
               )}
@@ -273,21 +289,20 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
           </div>
         )}
 
-        {/* Update Repo Setting */}
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-          <span className="text-xs text-slate-500 dark:text-slate-400">更新源仓库：</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{t.about.repoLabel}</span>
           <input
             type="text"
             value={repoDraft}
             onChange={(e) => setRepoDraft(e.target.value)}
-            placeholder="owner/repo (如 Moebyte/FlowBar)"
+            placeholder="owner/repo (Moebyte/FlowBar)"
             className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           />
           <button
             onClick={handleSaveRepo}
             className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            保存源
+            {t.about.saveRepo}
           </button>
         </div>
       </div>
@@ -296,17 +311,17 @@ export const AboutPage: React.FC<Props> = ({ config, onUpdate }) => {
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/75">
         <div className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
           <Heart className="h-4 w-4 text-rose-500" />
-          <span>开源致谢</span>
+          <span>{t.about.creditsTitle}</span>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-          本项目灵感来源于优秀的 Windows 开源系统监控软件{" "}
+          {t.about.creditsBody1}
           <button
             onClick={() => openUrl("https://github.com/zhongyang219/TrafficMonitor")}
             className="font-medium text-[#2563EB] underline-offset-2 hover:underline dark:text-blue-400"
           >
             zhongyang219/TrafficMonitor
           </button>
-          ，基于 Rust 重新架构并做精简化与双进程内存隔离。采用 MIT 协议开源发布，欢迎自由使用与反馈。
+          {t.about.creditsBody2}
         </p>
       </div>
     </div>

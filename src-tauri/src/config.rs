@@ -55,6 +55,30 @@ impl Default for UiTheme {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppLanguage {
+    Auto,
+    ZhCn,
+    EnUs,
+}
+
+impl Default for AppLanguage {
+    fn default() -> Self {
+        Self::Auto
+    }
+}
+
+impl AppLanguage {
+    pub fn is_chinese(self) -> bool {
+        match self {
+            AppLanguage::ZhCn => true,
+            AppLanguage::EnUs => false,
+            AppLanguage::Auto => is_cjk_locale(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
@@ -63,8 +87,10 @@ pub struct GeneralConfig {
     pub refresh_interval_ms: u64,
     pub speed_unit: SpeedUnit,
     pub ui_theme: UiTheme,
+    pub language: AppLanguage,
     pub auto_start: bool,
     pub start_minimized: bool,
+    pub hide_in_fullscreen: bool,
     /// Optional LibreHardwareMonitor HTTP JSON endpoint (e.g. "http://127.0.0.1:8085/data.json")
     pub lhm_url: String,
     /// GitHub repository for online update checks (format: "owner/repo")
@@ -78,8 +104,10 @@ impl Default for GeneralConfig {
             refresh_interval_ms: 1000,
             speed_unit: SpeedUnit::BytesPerSec,
             ui_theme: UiTheme::System,
+            language: AppLanguage::Auto,
             auto_start: false,
             start_minimized: false,
+            hide_in_fullscreen: true,
             lhm_url: String::new(),
             update_repo: "Moebyte/FlowBar".to_string(),
         }
@@ -90,9 +118,15 @@ impl Default for GeneralConfig {
 #[serde(default)]
 pub struct TaskbarConfig {
     pub enabled: bool,
+    pub show_tooltip: bool,
     pub layout: TaskbarLayout,
     pub label_style: LabelStyle,
     pub uniform_color: bool,
+    pub enable_alerts: bool,
+    pub alert_cpu_percent: u8,
+    pub alert_mem_percent: u8,
+    pub alert_temp_c: u8,
+    pub color_alert: String,
     pub show_net: bool,
     pub show_cpu: bool,
     pub show_mem: bool,
@@ -124,6 +158,7 @@ impl Default for TaskbarConfig {
         let is_cjk = is_cjk_locale();
         Self {
             enabled: true,
+            show_tooltip: true,
             layout: TaskbarLayout::TwoRow,
             label_style: if is_cjk {
                 LabelStyle::Chinese
@@ -131,6 +166,11 @@ impl Default for TaskbarConfig {
                 LabelStyle::Compact
             },
             uniform_color: true,
+            enable_alerts: true,
+            alert_cpu_percent: 85,
+            alert_mem_percent: 85,
+            alert_temp_c: 80,
+            color_alert: "#EF4444".to_string(),
             show_net: true,
             show_cpu: true,
             show_mem: true,
@@ -223,6 +263,9 @@ impl AppConfig {
         self.taskbar.horizontal_offset = self.taskbar.horizontal_offset.clamp(-1200, 1200);
         self.taskbar.vertical_offset = self.taskbar.vertical_offset.clamp(-20, 20);
         self.taskbar.item_spacing = self.taskbar.item_spacing.clamp(4, 32);
+        self.taskbar.alert_cpu_percent = self.taskbar.alert_cpu_percent.clamp(50, 100);
+        self.taskbar.alert_mem_percent = self.taskbar.alert_mem_percent.clamp(50, 100);
+        self.taskbar.alert_temp_c = self.taskbar.alert_temp_c.clamp(45, 110);
     }
 
     pub fn load() -> Self {

@@ -20,6 +20,7 @@ import {
   UiTheme,
   formatSpeed,
 } from "./types";
+import { TEXT, resolveLang } from "./i18n";
 import { LiveOverview } from "./components/LiveOverview";
 import { TrafficHistory } from "./components/TrafficHistory";
 import { StyleSettings } from "./components/StyleSettings";
@@ -32,7 +33,7 @@ type TabId = "overview" | "history" | "style" | "general" | "about";
 const EMPTY_METRICS: SystemMetrics = {
   upload_bps: 0,
   download_bps: 0,
-  active_adapter_name: "初始化中...",
+  active_adapter_name: "",
   cpu_percent: 0,
   mem_percent: 0,
   mem_used_bytes: 0,
@@ -46,7 +47,7 @@ const EMPTY_METRICS: SystemMetrics = {
   gpu_mem_used_mb: null,
   gpu_mem_total_mb: null,
   cpu_temp_c: null,
-  temp_source: "初始化中...",
+  temp_source: "",
   today_upload_bytes: 0,
   today_download_bytes: 0,
 };
@@ -72,6 +73,8 @@ export function App() {
 
   const uiTheme: UiTheme = config?.general.ui_theme ?? "system";
   const isDark = uiTheme === "dark" || (uiTheme === "system" && systemPrefersDark);
+  const lang = resolveLang(config?.general.language);
+  const t = TEXT[lang];
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
@@ -138,27 +141,25 @@ export function App() {
   };
 
   const navItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
-    { id: "overview", label: "实时总览", icon: <Activity className="h-4 w-4" /> },
-    { id: "history", label: "历史流量", icon: <BarChart3 className="h-4 w-4" /> },
-    { id: "style", label: "任务栏样式", icon: <Palette className="h-4 w-4" /> },
-    { id: "general", label: "通用设置", icon: <Settings className="h-4 w-4" /> },
-    { id: "about", label: "关于 FlowBar", icon: <Info className="h-4 w-4" /> },
+    { id: "overview", label: t.nav.overview, icon: <Activity className="h-4 w-4" /> },
+    { id: "history", label: t.nav.history, icon: <BarChart3 className="h-4 w-4" /> },
+    { id: "style", label: t.nav.style, icon: <Palette className="h-4 w-4" /> },
+    { id: "general", label: t.nav.general, icon: <Settings className="h-4 w-4" /> },
+    { id: "about", label: t.nav.about, icon: <Info className="h-4 w-4" /> },
   ];
 
   const themeOptions: { id: UiTheme; label: string; icon: React.ReactNode }[] = [
-    { id: "system", label: "跟随系统", icon: <Monitor className="h-3.5 w-3.5" /> },
-    { id: "light", label: "浅色主题", icon: <Sun className="h-3.5 w-3.5" /> },
-    { id: "dark", label: "深色主题", icon: <Moon className="h-3.5 w-3.5" /> },
+    { id: "system", label: t.theme.system, icon: <Monitor className="h-3.5 w-3.5" /> },
+    { id: "light", label: t.theme.light, icon: <Sun className="h-3.5 w-3.5" /> },
+    { id: "dark", label: t.theme.dark, icon: <Moon className="h-3.5 w-3.5" /> },
   ];
 
   const unit = config?.general.speed_unit ?? "bytes_per_sec";
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#F4F7FC] text-slate-900 transition-colors duration-150 dark:bg-slate-950 dark:text-slate-100">
-      {/* Left Sidebar */}
       <aside className="flex w-56 shrink-0 flex-col justify-between border-r border-slate-200/90 bg-white/95 p-4 dark:border-slate-800/80 dark:bg-slate-900/70">
         <div>
-          {/* FlowBar Brand Header (Moebyte Design Language) */}
           <div className="mb-6 flex items-center gap-2.5 px-1.5">
             <FlowBarIcon className="h-9 w-9 shrink-0 drop-shadow-2xs" />
             <div>
@@ -191,7 +192,6 @@ export function App() {
         </div>
 
         <div className="space-y-2.5">
-          {/* Quick Theme Switcher */}
           <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/70">
             {themeOptions.map((opt) => {
               const active = uiTheme === opt.id;
@@ -212,17 +212,16 @@ export function App() {
             })}
           </div>
 
-          {/* Mini Live Pill */}
           <div className="rounded-xl border border-slate-200/90 bg-slate-50/90 p-3 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-950/70">
             <div className="flex items-center justify-between text-[#2563EB] dark:text-blue-400">
               <span className="inline-flex items-center gap-1">
-                <ArrowUp className="h-3 w-3" /> 上传
+                <ArrowUp className="h-3 w-3" /> {t.common.upload}
               </span>
               <span>{formatSpeed(metrics.upload_bps, unit)}</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-cyan-600 dark:text-cyan-300">
               <span className="inline-flex items-center gap-1">
-                <ArrowDown className="h-3 w-3" /> 下载
+                <ArrowDown className="h-3 w-3" /> {t.common.download}
               </span>
               <span>{formatSpeed(metrics.download_bps, unit)}</span>
             </div>
@@ -230,18 +229,23 @@ export function App() {
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-4xl">
           {tab === "overview" && (
-            <LiveOverview metrics={metrics} unit={unit} speedHistory={speedHistory} />
+            <LiveOverview
+              metrics={metrics}
+              unit={unit}
+              speedHistory={speedHistory}
+              lang={lang}
+            />
           )}
-          {tab === "history" && <TrafficHistory />}
+          {tab === "history" && <TrafficHistory lang={lang} />}
           {tab === "style" && config && (
             <StyleSettings
               config={config}
               metrics={metrics}
               isDark={isDark}
+              lang={lang}
               onUpdate={handleUpdateConfig}
             />
           )}
@@ -249,12 +253,13 @@ export function App() {
             <GeneralSettings
               config={config}
               adapters={adapters}
+              lang={lang}
               onUpdate={handleUpdateConfig}
               onReset={handleResetConfig}
             />
           )}
           {tab === "about" && config && (
-            <AboutPage config={config} onUpdate={handleUpdateConfig} />
+            <AboutPage config={config} lang={lang} onUpdate={handleUpdateConfig} />
           )}
         </div>
       </main>

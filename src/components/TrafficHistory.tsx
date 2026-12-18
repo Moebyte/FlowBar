@@ -2,8 +2,10 @@ import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BarChart3, Calendar, RefreshCw, Trash2 } from "lucide-react";
 import { TrafficSummary, formatBytes } from "../types";
+import { LangCode, TEXT } from "../i18n";
 
-export const TrafficHistory: React.FC = () => {
+export const TrafficHistory: React.FC<{ lang: LangCode }> = ({ lang }) => {
+  const t = TEXT[lang];
   const [days, setDays] = useState<number>(14);
   const [summary, setSummary] = useState<TrafficSummary | null>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -50,9 +52,11 @@ export const TrafficHistory: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">历史流量统计</h1>
+          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+            {t.history.title}
+          </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            按自然日自动持久化本地流量记录，每 30 秒及退出时安全落盘
+            {t.history.subtitle}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -62,17 +66,17 @@ export const TrafficHistory: React.FC = () => {
               onClick={() => setDays(d)}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                 days === d
-                  ? "bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950"
+                  ? "bg-[#2563EB] text-white"
                   : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               }`}
             >
-              近 {d} 天
+              {t.history.lastDays(d)}
             </button>
           ))}
           <button
             onClick={() => load(days)}
             className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-            title="立即刷新"
+            title={t.history.refresh}
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
@@ -85,29 +89,28 @@ export const TrafficHistory: React.FC = () => {
             }`}
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {confirmReset ? "再次点击确认清空" : "清空记录"}
+            {confirmReset ? t.history.confirmClear : t.history.clear}
           </button>
         </div>
       </div>
 
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <SummaryCard
-          title="今日总流量"
+          title={t.history.todayTotal}
           total={formatBytes((summary?.today_upload ?? 0) + (summary?.today_download ?? 0))}
           up={formatBytes(summary?.today_upload ?? 0)}
           down={formatBytes(summary?.today_download ?? 0)}
-          accent="text-sky-600 dark:text-sky-400"
+          accent="text-[#2563EB] dark:text-blue-400"
         />
         <SummaryCard
-          title="本月总流量"
+          title={t.history.monthTotal}
           total={formatBytes((summary?.month_upload ?? 0) + (summary?.month_download ?? 0))}
           up={formatBytes(summary?.month_upload ?? 0)}
           down={formatBytes(summary?.month_download ?? 0)}
-          accent="text-emerald-600 dark:text-emerald-400"
+          accent="text-cyan-600 dark:text-cyan-300"
         />
         <SummaryCard
-          title="历史累计流量"
+          title={t.history.allTotal}
           total={formatBytes((summary?.total_upload ?? 0) + (summary?.total_download ?? 0))}
           up={formatBytes(summary?.total_upload ?? 0)}
           down={formatBytes(summary?.total_download ?? 0)}
@@ -115,12 +118,11 @@ export const TrafficHistory: React.FC = () => {
         />
       </div>
 
-      {/* Stacked Bar Chart */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
-            <BarChart3 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-            <span>每日流量趋势</span>
+            <BarChart3 className="h-4 w-4 text-[#2563EB] dark:text-blue-400" />
+            <span>{t.history.dailyTrend}</span>
           </div>
           {activeRec && (
             <div className="flex items-center gap-4 text-xs">
@@ -128,10 +130,10 @@ export const TrafficHistory: React.FC = () => {
                 <Calendar className="h-3.5 w-3.5 text-slate-400" />
                 {activeRec.date}
               </span>
-              <span className="text-emerald-600 dark:text-emerald-400">
+              <span className="text-cyan-600 dark:text-cyan-300">
                 ↓ {formatBytes(activeRec.download_bytes)}
               </span>
-              <span className="text-sky-600 dark:text-sky-400">
+              <span className="text-[#2563EB] dark:text-blue-400">
                 ↑ {formatBytes(activeRec.upload_bytes)}
               </span>
             </div>
@@ -154,12 +156,12 @@ export const TrafficHistory: React.FC = () => {
                 <div className="flex w-full flex-1 items-end justify-center">
                   <div
                     className={`flex w-full max-w-[26px] flex-col overflow-hidden rounded-t-md transition-all ${
-                      isHovered ? "ring-2 ring-sky-500/70" : "opacity-90 hover:opacity-100"
+                      isHovered ? "ring-2 ring-[#2563EB]/70" : "opacity-90 hover:opacity-100"
                     }`}
                     style={{ height: `${totalPct}%` }}
                   >
-                    <div className="w-full bg-sky-500 dark:bg-sky-400" style={{ height: `${upRatio}%` }} />
-                    <div className="w-full flex-1 bg-emerald-500 dark:bg-emerald-400" />
+                    <div className="w-full bg-[#2563EB] dark:bg-blue-400" style={{ height: `${upRatio}%` }} />
+                    <div className="w-full flex-1 bg-cyan-500 dark:bg-cyan-300" />
                   </div>
                 </div>
                 <span className="text-[10px] text-slate-500 group-hover:text-slate-900 dark:group-hover:text-slate-200">
@@ -171,15 +173,14 @@ export const TrafficHistory: React.FC = () => {
         </div>
       </div>
 
-      {/* Recent Days Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
             <tr>
-              <th className="px-4 py-2.5 font-medium">日期</th>
-              <th className="px-4 py-2.5 font-medium">下载</th>
-              <th className="px-4 py-2.5 font-medium">上传</th>
-              <th className="px-4 py-2.5 text-right font-medium">合计</th>
+              <th className="px-4 py-2.5 font-medium">{t.history.colDate}</th>
+              <th className="px-4 py-2.5 font-medium">{t.history.colDown}</th>
+              <th className="px-4 py-2.5 font-medium">{t.history.colUp}</th>
+              <th className="px-4 py-2.5 text-right font-medium">{t.history.colTotal}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -191,10 +192,10 @@ export const TrafficHistory: React.FC = () => {
                   <td className="px-4 py-2 font-mono text-slate-700 dark:text-slate-300">
                     {rec.date}
                   </td>
-                  <td className="px-4 py-2 font-mono text-emerald-600 dark:text-emerald-400">
+                  <td className="px-4 py-2 font-mono text-cyan-600 dark:text-cyan-300">
                     {formatBytes(rec.download_bytes)}
                   </td>
-                  <td className="px-4 py-2 font-mono text-sky-600 dark:text-sky-400">
+                  <td className="px-4 py-2 font-mono text-[#2563EB] dark:text-blue-400">
                     {formatBytes(rec.upload_bytes)}
                   </td>
                   <td className="px-4 py-2 text-right font-mono font-medium text-slate-800 dark:text-slate-200">

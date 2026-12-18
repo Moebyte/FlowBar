@@ -2,23 +2,32 @@ export type SpeedUnit = "bytes_per_sec" | "bits_per_sec";
 export type TaskbarLayout = "two_row" | "single_row";
 export type LabelStyle = "chinese" | "compact";
 export type UiTheme = "system" | "light" | "dark";
+export type AppLanguage = "auto" | "zh_cn" | "en_us";
 
 export interface GeneralConfig {
   selected_interface: string | null;
   refresh_interval_ms: number;
   speed_unit: SpeedUnit;
   ui_theme: UiTheme;
+  language: AppLanguage;
   auto_start: boolean;
   start_minimized: boolean;
+  hide_in_fullscreen: boolean;
   lhm_url: string;
   update_repo: string;
 }
 
 export interface TaskbarConfig {
   enabled: boolean;
+  show_tooltip: boolean;
   layout: TaskbarLayout;
   label_style: LabelStyle;
   uniform_color: boolean;
+  enable_alerts: boolean;
+  alert_cpu_percent: number;
+  alert_mem_percent: number;
+  alert_temp_c: number;
+  color_alert: string;
   show_net: boolean;
   show_cpu: boolean;
   show_mem: boolean;

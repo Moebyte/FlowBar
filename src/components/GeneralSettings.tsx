@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, Import, RotateCcw, ShieldCheck } from "lucide-react";
-import { AppConfig, GeneralConfig, NetworkAdapterInfo, SpeedUnit, UiTheme } from "../types";
+import {
+  AppConfig,
+  AppLanguage,
+  GeneralConfig,
+  NetworkAdapterInfo,
+  SpeedUnit,
+  UiTheme,
+} from "../types";
+import { LangCode, TEXT } from "../i18n";
 
 interface RuntimeInfo {
   version: string;
@@ -12,6 +20,7 @@ interface RuntimeInfo {
 interface Props {
   config: AppConfig;
   adapters: NetworkAdapterInfo[];
+  lang: LangCode;
   onUpdate: (next: AppConfig) => void;
   onReset: () => void;
 }
@@ -31,9 +40,11 @@ function decodeIniBuffer(buf: ArrayBuffer): string {
 export const GeneralSettings: React.FC<Props> = ({
   config,
   adapters,
+  lang,
   onUpdate,
   onReset,
 }) => {
+  const t = TEXT[lang];
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
   const [lhmDraft, setLhmDraft] = useState(config.general.lhm_url);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -70,12 +81,15 @@ export const GeneralSettings: React.FC<Props> = ({
       onUpdate(imported);
       setImportStatus({
         ok: true,
-        msg: `已成功导入 ${file.name}（字体 ${imported.taskbar.font_family} ${imported.taskbar.font_size}pt${imported.taskbar.font_bold ? " 粗体" : ""}）`,
+        msg:
+          lang === "zh"
+            ? `已成功导入 ${file.name}（字体 ${imported.taskbar.font_family} ${imported.taskbar.font_size}pt${imported.taskbar.font_bold ? " 粗体" : ""}）`
+            : `Imported ${file.name} (${imported.taskbar.font_family} ${imported.taskbar.font_size}pt${imported.taskbar.font_bold ? " Bold" : ""})`,
       });
     } catch (err) {
       setImportStatus({
         ok: false,
-        msg: `导入失败：${String(err)}`,
+        msg: lang === "zh" ? `导入失败：${String(err)}` : `Import failed: ${String(err)}`,
       });
     }
   };
@@ -84,9 +98,11 @@ export const GeneralSettings: React.FC<Props> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">通用与采集设置</h1>
+          <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+            {t.general.title}
+          </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            配置界面主题、网卡选择、采样频率、开机自启与 TrafficMonitor 配置迁移
+            {t.general.subtitle}
           </p>
         </div>
         {runtimeInfo && (
@@ -94,24 +110,25 @@ export const GeneralSettings: React.FC<Props> = ({
             className={`rounded-full border px-3 py-1 text-[11px] font-medium ${
               runtimeInfo.is_portable
                 ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                : "border-[#2563EB]/35 bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-300"
             }`}
           >
-            v{runtimeInfo.version} · {runtimeInfo.is_portable ? "绿色便携模式" : "标准安装模式"}
+            v{runtimeInfo.version} ·{" "}
+            {runtimeInfo.is_portable ? t.common.portableMode : t.common.installedMode}
           </span>
         )}
       </div>
 
       {/* Import TrafficMonitor config.ini */}
-      <div className="rounded-2xl border border-sky-500/30 bg-sky-50/70 p-4 dark:bg-sky-500/5">
+      <div className="rounded-2xl border border-[#2563EB]/25 bg-blue-50/70 p-4 dark:bg-blue-500/5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-slate-100">
-              <Import className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              <span>一键导入原版 TrafficMonitor 配置</span>
+              <Import className="h-4 w-4 text-[#2563EB] dark:text-blue-400" />
+              <span>{t.general.importTitle}</span>
             </div>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              选择原版目录下的 <code className="text-slate-800 dark:text-slate-200">config.ini</code>，自动迁移任务栏字体、字号、粗体、显示项、布局与纯色/多色风格。
+              {t.general.importDesc}
             </p>
           </div>
           <div>
@@ -124,9 +141,9 @@ export const GeneralSettings: React.FC<Props> = ({
             />
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-sky-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              className="rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-blue-700"
             >
-              选择 config.ini 导入
+              {t.general.importBtn}
             </button>
           </div>
         </div>
@@ -143,23 +160,59 @@ export const GeneralSettings: React.FC<Props> = ({
         )}
       </div>
 
-      {/* UI Theme & Network */}
+      {/* Appearance, Language & Network */}
       <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
-        <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">外观与采样</h2>
+        <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">
+          {t.general.sectionAppearance}
+        </h2>
 
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">控制面板主题</div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.uiLang}
+            </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              同时同步窗口原生标题栏与界面色彩，默认自动跟随 Windows 系统
+              {t.general.uiLangDesc}
             </div>
           </div>
           <div className="flex gap-1.5">
             {(
               [
-                ["system", "跟随系统"],
-                ["light", "浅色"],
-                ["dark", "深色"],
+                ["auto", t.general.langAuto],
+                ["zh_cn", "简体中文"],
+                ["en_us", "English"],
+              ] as [AppLanguage, string][]
+            ).map(([val, lbl]) => (
+              <button
+                key={val}
+                onClick={() => patchGeneral({ language: val })}
+                className={`rounded-lg px-3 py-1 text-xs transition ${
+                  config.general.language === val
+                    ? "bg-[#2563EB] font-medium text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.uiTheme}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              {t.general.uiThemeDesc}
+            </div>
+          </div>
+          <div className="flex gap-1.5">
+            {(
+              [
+                ["system", t.theme.system],
+                ["light", t.theme.lightShort],
+                ["dark", t.theme.darkShort],
               ] as [UiTheme, string][]
             ).map(([val, lbl]) => (
               <button
@@ -167,7 +220,7 @@ export const GeneralSettings: React.FC<Props> = ({
                 onClick={() => patchGeneral({ ui_theme: val })}
                 className={`rounded-lg px-3 py-1 text-xs transition ${
                   config.general.ui_theme === val
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
@@ -179,9 +232,11 @@ export const GeneralSettings: React.FC<Props> = ({
 
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">监控网卡</div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.nic}
+            </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              默认自动聚合所有活跃物理网卡，也可手动指定单张物理或虚拟/VPN 网卡
+              {t.general.nicDesc}
             </div>
           </div>
           <select
@@ -191,14 +246,14 @@ export const GeneralSettings: React.FC<Props> = ({
                 selected_interface: e.target.value === "" ? null : e.target.value,
               })
             }
-            className="max-w-[280px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="max-w-[280px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
-            <option value="">自动 (聚合活跃物理网卡)</option>
+            <option value="">{t.general.nicAuto}</option>
             {adapters.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
-                {a.is_physical ? "" : " (虚拟)"}
-                {a.is_up ? "" : " [离线]"}
+                {a.is_physical ? "" : t.general.virtualTag}
+                {a.is_up ? "" : t.general.offlineTag}
               </option>
             ))}
           </select>
@@ -206,9 +261,11 @@ export const GeneralSettings: React.FC<Props> = ({
 
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">刷新间隔</div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.interval}
+            </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              推荐 1000ms，兼顾实时性与极低 CPU 占用
+              {t.general.intervalDesc}
             </div>
           </div>
           <div className="flex gap-1.5">
@@ -218,7 +275,7 @@ export const GeneralSettings: React.FC<Props> = ({
                 onClick={() => patchGeneral({ refresh_interval_ms: ms })}
                 className={`rounded-lg px-3 py-1 text-xs transition ${
                   config.general.refresh_interval_ms === ms
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
@@ -230,16 +287,18 @@ export const GeneralSettings: React.FC<Props> = ({
 
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">网速显示单位</div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.unit}
+            </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              字节每秒 (KB/s, MB/s) 或 比特每秒 (Mbps)
+              {t.general.unitDesc}
             </div>
           </div>
           <div className="flex gap-1.5">
             {(
               [
-                ["bytes_per_sec", "B/s (字节)"],
-                ["bits_per_sec", "bps (带宽)"],
+                ["bytes_per_sec", t.general.unitByte],
+                ["bits_per_sec", t.general.unitBit],
               ] as [SpeedUnit, string][]
             ).map(([val, lbl]) => (
               <button
@@ -247,7 +306,7 @@ export const GeneralSettings: React.FC<Props> = ({
                 onClick={() => patchGeneral({ speed_unit: val })}
                 className={`rounded-lg px-3 py-1 text-xs transition ${
                   config.general.speed_unit === val
-                    ? "bg-sky-600 font-medium text-white dark:bg-sky-500 dark:text-slate-950"
+                    ? "bg-[#2563EB] font-medium text-white"
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 }`}
               >
@@ -258,39 +317,60 @@ export const GeneralSettings: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Startup & System */}
+      {/* Startup & System Behavior */}
       <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
-        <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">启动与后台行为</h2>
+        <h2 className="text-sm font-medium text-slate-800 dark:text-slate-200">
+          {t.general.sectionBehavior}
+        </h2>
 
         <label className="flex cursor-pointer items-center justify-between">
           <div>
-            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">开机自动启动</div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.autostart}
+            </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              写入当前用户注册表启动项 (HKCU)，无需管理员权限
+              {t.general.autostartDesc}
             </div>
           </div>
           <input
             type="checkbox"
             checked={config.general.auto_start}
             onChange={(e) => patchGeneral({ auto_start: e.target.checked })}
-            className="h-4 w-4 accent-sky-600 dark:accent-sky-500"
+            className="h-4 w-4 accent-[#2563EB]"
           />
         </label>
 
         <label className="flex cursor-pointer items-center justify-between">
           <div>
             <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
-              启动时静默隐藏主窗口
+              {t.general.startMin}
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              仅在任务栏和系统托盘运行，关闭主窗口后自动释放 WebView2 内存
+              {t.general.startMinDesc}
             </div>
           </div>
           <input
             type="checkbox"
             checked={config.general.start_minimized}
             onChange={(e) => patchGeneral({ start_minimized: e.target.checked })}
-            className="h-4 w-4 accent-sky-600 dark:accent-sky-500"
+            className="h-4 w-4 accent-[#2563EB]"
+          />
+        </label>
+
+        <label className="flex cursor-pointer items-center justify-between">
+          <div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.hideFullscreen}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              {t.general.hideFullscreenDesc}
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={config.general.hide_in_fullscreen}
+            onChange={(e) => patchGeneral({ hide_in_fullscreen: e.target.checked })}
+            className="h-4 w-4 accent-[#2563EB]"
           />
         </label>
       </div>
@@ -299,36 +379,28 @@ export const GeneralSettings: React.FC<Props> = ({
       <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/70">
         <div className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
           <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          <span>硬件温度扩展（可选）</span>
+          <span>{t.general.tempExtTitle}</span>
         </div>
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-          FlowBar 默认采用无内核驱动设计（NVIDIA 显卡通过{" "}
-          <code className="text-slate-800 dark:text-slate-200">nvml.dll</code>、AMD 显卡通过{" "}
-          <code className="text-slate-800 dark:text-slate-200">atiadlxx.dll</code>{" "}
-          均可免管理员直读 GPU 温度与占用），避免 WinRing0 驱动触发安全软件误报。如果你本机运行了{" "}
-          <span className="font-medium text-slate-800 dark:text-slate-200">
-            LibreHardwareMonitor
-          </span>{" "}
-          并开启了 Remote Web Server，可在下方填入 JSON 接口地址以获取精确 CPU 封装温度：
+          {t.general.tempExtDesc}
         </p>
         <div className="flex gap-2">
           <input
             type="text"
-            placeholder="例如 http://127.0.0.1:8085/data.json（留空禁用）"
+            placeholder={t.general.lhmPlaceholder}
             value={lhmDraft}
             onChange={(e) => setLhmDraft(e.target.value)}
-            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           />
           <button
             onClick={() => patchGeneral({ lhm_url: lhmDraft.trim() })}
-            className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+            className="rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
           >
-            应用
+            {t.common.apply}
           </button>
         </div>
       </div>
 
-      {/* Config file info & reset */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 px-4 py-3 text-xs dark:border-slate-800/80 dark:bg-slate-900/50">
         <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
           <FolderOpen className="h-4 w-4 text-slate-400 dark:text-slate-500" />
@@ -341,7 +413,7 @@ export const GeneralSettings: React.FC<Props> = ({
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          恢复默认配置
+          {t.common.resetDefault}
         </button>
       </div>
     </div>

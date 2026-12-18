@@ -1,5 +1,6 @@
-mod layout;
+pub mod layout;
 mod renderer;
+mod tooltip;
 
 use crate::config::AppConfig;
 use crate::monitor::network::NetworkAdapterInfo;
@@ -46,7 +47,7 @@ impl TaskbarNotifier {
     }
 }
 
-/// Runs the native Win32 taskbar widget + system tray message loop on the current (main) thread.
+/// Runs the native Win32 taskbar widget + system tray + hover tooltip loop on the main thread.
 pub fn run_taskbar_and_tray_loop(
     hwnd_slot: Arc<AtomicIsize>,
     metrics: Arc<RwLock<SystemMetrics>>,
@@ -64,10 +65,11 @@ pub fn run_taskbar_and_tray_loop(
 #[cfg(windows)]
 mod win_impl {
     use super::layout::{
-        compute_placement, find_shell_tray, sample_taskbar_theme, SampledTaskbarTheme,
-        TaskbarPlacement,
+        compute_placement, find_shell_tray, is_fullscreen_app_active, sample_taskbar_theme,
+        SampledTaskbarTheme, TaskbarPlacement,
     };
     use super::renderer::{measure_required_width, paint_taskbar};
+    use super::tooltip::imp::NativeTooltip;
     use super::TaskbarCallbacks;
     use crate::autostart::is_system_light_theme;
     use crate::config::AppConfig;
@@ -86,6 +88,9 @@ mod win_impl {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::InvalidateRect;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        TrackMouseEvent, TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
         GetWindowLongPtrW, IsWindow, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
@@ -93,10 +98,13 @@ mod win_impl {
         SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CS_DBLCLKS, CS_HREDRAW,
         CS_VREDRAW, GWLP_USERDATA, HWND_TOP, IDC_ARROW, LWA_ALPHA, LWA_COLORKEY, MSG,
         SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WM_APP, WM_CLOSE, WM_DESTROY,
-        WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_PAINT, WM_RBUTTONUP, WM_SETTINGCHANGE,
-        WM_TIMER, WNDCLASSEXW, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_POPUP,
+        WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP,
+        WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_POPUP,
     };
+
+    const WM_MOUSEHOVER: u32 = 0x02A1;
+    const WM_MOUSELEAVE: u32 = 0x02A3;
 
     pub const WM_APP_REFRESH: u32 = WM_APP + 1;
     pub const WM_APP_CONFIG_CHANGED: u32 = WM_APP + 2;
@@ -108,6 +116,9 @@ mod win_impl {
         adapters: Arc<RwLock<Vec<NetworkAdapterInfo>>>,
         callbacks: TaskbarCallbacks,
         tray: NativeTray,
+        tooltip: Option<NativeTooltip>,
+        tracking_mouse: bool,
+        hidden_by_fullscreen: bool,
         taskbar_created_msg: u32,
         show_dashboard_msg: u32,
         last_placement: Option<TaskbarPlacement>,
@@ -178,6 +189,7 @@ mod win_impl {
                 });
 
             let tray = NativeTray::new(hwnd);
+            let tooltip = NativeTooltip::new();
 
             let state = Box::new(WindowState {
                 metrics,
@@ -185,6 +197,9 @@ mod win_impl {
                 adapters,
                 callbacks,
                 tray,
+                tooltip,
+                tracking_mouse: false,
+                hidden_by_fullscreen: false,
                 taskbar_created_msg,
                 show_dashboard_msg: show_dashboard_message_id(),
                 last_placement: None,
@@ -222,7 +237,13 @@ mod win_impl {
         let metrics = state.metrics.read().clone();
         let light = is_system_light_theme();
 
-        if !cfg.taskbar.enabled {
+        let fullscreen_hide = cfg.general.hide_in_fullscreen && is_fullscreen_app_active();
+        state.hidden_by_fullscreen = fullscreen_hide;
+
+        if !cfg.taskbar.enabled || fullscreen_hide {
+            if let Some(ref mut tip) = state.tooltip {
+                tip.hide();
+            }
             let _ = ShowWindow(hwnd, SW_HIDE);
             return;
         }
@@ -277,6 +298,9 @@ mod win_impl {
     }
 
     unsafe fn handle_popup_menu(hwnd: HWND, state: &mut WindowState) {
+        if let Some(ref mut tip) = state.tooltip {
+            tip.hide();
+        }
         let cfg = state.config.read().clone();
         let adapters = state.adapters.read().clone();
         if let Some(cmd) = state.tray.show_context_menu(&cfg, &adapters) {
@@ -327,14 +351,25 @@ mod win_impl {
             match msg {
                 WM_ERASEBKGND => return LRESULT(1),
                 WM_PAINT => {
-                    let cfg = state.config.read().clone();
-                    let metrics = state.metrics.read().clone();
-                    let dpi = state.last_placement.map(|p| p.dpi).unwrap_or(96);
-                    paint_taskbar(hwnd, &metrics, &cfg, dpi, state.sampled_theme);
+                    if !state.hidden_by_fullscreen {
+                        let cfg = state.config.read().clone();
+                        let metrics = state.metrics.read().clone();
+                        let dpi = state.last_placement.map(|p| p.dpi).unwrap_or(96);
+                        paint_taskbar(hwnd, &metrics, &cfg, dpi, state.sampled_theme);
+                    }
                     return LRESULT(0);
                 }
                 WM_APP_REFRESH => {
-                    let _ = InvalidateRect(hwnd, None, false);
+                    if !state.hidden_by_fullscreen {
+                        let _ = InvalidateRect(hwnd, None, false);
+                        if let Some(ref mut tip) = state.tooltip {
+                            if tip.is_visible() {
+                                let cfg = state.config.read().clone();
+                                let metrics = state.metrics.read().clone();
+                                tip.refresh(&metrics, &cfg, state.sampled_theme);
+                            }
+                        }
+                    }
                     return LRESULT(0);
                 }
                 WM_APP_CONFIG_CHANGED | WM_SETTINGCHANGE => {
@@ -345,7 +380,43 @@ mod win_impl {
                     apply_layer_and_layout(hwnd, state, false);
                     return LRESULT(0);
                 }
+                WM_MOUSEMOVE => {
+                    if !state.tracking_mouse {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_HOVER | TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 450,
+                        };
+                        if TrackMouseEvent(&mut tme).is_ok() {
+                            state.tracking_mouse = true;
+                        }
+                    }
+                    return LRESULT(0);
+                }
+                WM_MOUSEHOVER => {
+                    let cfg = state.config.read().clone();
+                    if cfg.taskbar.show_tooltip && !state.hidden_by_fullscreen {
+                        if let (Some(placement), Some(ref mut tip)) =
+                            (state.last_placement, state.tooltip.as_mut())
+                        {
+                            let metrics = state.metrics.read().clone();
+                            tip.show_near(placement, &metrics, &cfg, state.sampled_theme);
+                        }
+                    }
+                    return LRESULT(0);
+                }
+                WM_MOUSELEAVE => {
+                    state.tracking_mouse = false;
+                    if let Some(ref mut tip) = state.tooltip {
+                        tip.hide();
+                    }
+                    return LRESULT(0);
+                }
                 WM_LBUTTONDBLCLK => {
+                    if let Some(ref mut tip) = state.tooltip {
+                        tip.hide();
+                    }
                     (state.callbacks.on_open_dashboard)();
                     return LRESULT(0);
                 }
@@ -364,6 +435,9 @@ mod win_impl {
                 }
                 WM_CLOSE => {
                     let _ = KillTimer(hwnd, TIMER_SYNC_ID);
+                    if let Some(ref mut tip) = state.tooltip {
+                        tip.hide();
+                    }
                     state.tray.remove();
                     let _ = DestroyWindow(hwnd);
                     return LRESULT(0);

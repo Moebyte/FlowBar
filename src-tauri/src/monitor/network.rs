@@ -44,6 +44,11 @@ impl NetworkMonitor {
             .map(|t| now.duration_since(t).as_secs_f64())
             .unwrap_or(0.0);
 
+        // Sleep / hibernate / resume guard: if the gap exceeds 15s, refresh the baseline
+        // counters without recording a potentially bogus spike into historical traffic.
+        let valid_window = is_valid_sample_window(elapsed);
+        let max_sane_delta = (elapsed.max(1.0) * 10_000_000_000.0) as u64; // 10 GB/s ceiling
+
         let mut total_delta_up = 0u64;
         let mut total_delta_down = 0u64;
         let mut active_names: Vec<String> = Vec::new();
@@ -63,15 +68,14 @@ impl NetworkMonitor {
                     active_names.push(adapter.name.clone());
                 }
                 if let Some((prev_in, prev_out)) = prev {
-                    if elapsed > 0.05 {
-                        // Guard against counter resets / interface re-init
+                    if valid_window {
+                        // Guard against counter resets / interface re-init after sleep
                         let d_down = adapter.in_octets.saturating_sub(prev_in);
                         let d_up = adapter.out_octets.saturating_sub(prev_out);
-                        // Sanity guard: ignore absurd spikes (> 20 GB/s) caused by driver resets
-                        if d_down < 20_000_000_000 {
+                        if d_down < max_sane_delta {
                             total_delta_down = total_delta_down.saturating_add(d_down);
                         }
-                        if d_up < 20_000_000_000 {
+                        if d_up < max_sane_delta {
                             total_delta_up = total_delta_up.saturating_add(d_up);
                         }
                     }
@@ -80,7 +84,7 @@ impl NetworkMonitor {
         }
 
         // If user selected Auto and no physical adapter was found, fallback to any active adapter
-        if selected_id.is_none() && active_names.is_empty() && elapsed > 0.05 {
+        if selected_id.is_none() && active_names.is_empty() && valid_window {
             for adapter in &adapters {
                 if adapter.is_up {
                     active_names.push(adapter.name.clone());
@@ -91,7 +95,7 @@ impl NetworkMonitor {
 
         self.prev_time = Some(now);
 
-        let (upload_bps, download_bps) = if elapsed > 0.05 {
+        let (upload_bps, download_bps) = if valid_window {
             (
                 total_delta_up as f64 / elapsed,
                 total_delta_down as f64 / elapsed,
@@ -221,4 +225,22 @@ fn enumerate_adapters() -> Vec<NetworkAdapterInfo> {
 fn utf16_slice_to_string(slice: &[u16]) -> String {
     let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
     String::from_utf16_lossy(&slice[..end]).trim().to_string()
+}
+
+fn is_valid_sample_window(elapsed_secs: f64) -> bool {
+    elapsed_secs > 0.05 && elapsed_secs <= 15.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sleep_resume_window_guard() {
+        assert!(!is_valid_sample_window(0.0));
+        assert!(is_valid_sample_window(1.0));
+        assert!(is_valid_sample_window(5.0));
+        // Long sleep/hibernate gap (> 15s) must discard bogus delta
+        assert!(!is_valid_sample_window(45.0));
+    }
 }

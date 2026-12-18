@@ -88,6 +88,7 @@ pub mod win_tray {
             cfg: &AppConfig,
             adapters: &[NetworkAdapterInfo],
         ) -> Option<u32> {
+            let zh = cfg.general.language.is_chinese();
             unsafe {
                 let hmenu = CreatePopupMenu().ok()?;
                 let nic_menu = CreatePopupMenu().ok()?;
@@ -97,7 +98,12 @@ pub mod win_tray {
                 } else {
                     MF_STRING | MF_UNCHECKED
                 };
-                append_str(nic_menu, auto_flag, CMD_NIC_AUTO as usize, "自动 (活跃物理网卡)");
+                append_str(
+                    nic_menu,
+                    auto_flag,
+                    CMD_NIC_AUTO as usize,
+                    if zh { "自动 (活跃物理网卡)" } else { "Auto (Active Physical NICs)" },
+                );
 
                 if !adapters.is_empty() {
                     let _ = AppendMenuW(nic_menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -108,14 +114,31 @@ pub mod win_tray {
                         } else {
                             MF_STRING | MF_UNCHECKED
                         };
-                        let type_tag = if a.is_physical { "" } else { " (虚拟)" };
-                        let up_tag = if a.is_up { "" } else { " [离线]" };
+                        let type_tag = if a.is_physical {
+                            ""
+                        } else if zh {
+                            " (虚拟)"
+                        } else {
+                            " (Virtual)"
+                        };
+                        let up_tag = if a.is_up {
+                            ""
+                        } else if zh {
+                            " [离线]"
+                        } else {
+                            " [Offline]"
+                        };
                         let label = format!("{}{}{}", a.name, type_tag, up_tag);
                         append_str(nic_menu, flag, (CMD_NIC_BASE as usize) + idx, &label);
                     }
                 }
 
-                append_str(hmenu, MF_STRING, CMD_OPEN_DASHBOARD as usize, "打开控制面板");
+                append_str(
+                    hmenu,
+                    MF_STRING,
+                    CMD_OPEN_DASHBOARD as usize,
+                    if zh { "打开控制面板" } else { "Open Dashboard" },
+                );
                 let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
 
                 let tb_flag = if cfg.taskbar.enabled {
@@ -123,9 +146,14 @@ pub mod win_tray {
                 } else {
                     MF_STRING | MF_UNCHECKED
                 };
-                append_str(hmenu, tb_flag, CMD_TOGGLE_TASKBAR as usize, "显示任务栏监控");
+                append_str(
+                    hmenu,
+                    tb_flag,
+                    CMD_TOGGLE_TASKBAR as usize,
+                    if zh { "显示任务栏监控" } else { "Show Taskbar Widget" },
+                );
 
-                let nic_title = to_wide("选择监控网卡");
+                let nic_title = to_wide(if zh { "选择监控网卡" } else { "Select Network Adapter" });
                 let _ = AppendMenuW(
                     hmenu,
                     MF_POPUP,
@@ -138,9 +166,19 @@ pub mod win_tray {
                 } else {
                     MF_STRING | MF_UNCHECKED
                 };
-                append_str(hmenu, auto_start_flag, CMD_TOGGLE_AUTOSTART as usize, "开机自启动");
+                append_str(
+                    hmenu,
+                    auto_start_flag,
+                    CMD_TOGGLE_AUTOSTART as usize,
+                    if zh { "开机自启动" } else { "Launch at Startup" },
+                );
                 let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
-                append_str(hmenu, MF_STRING, CMD_QUIT as usize, "退出 FlowBar");
+                append_str(
+                    hmenu,
+                    MF_STRING,
+                    CMD_QUIT as usize,
+                    if zh { "退出 FlowBar" } else { "Quit FlowBar" },
+                );
 
                 let mut pt = POINT::default();
                 let _ = GetCursorPos(&mut pt);

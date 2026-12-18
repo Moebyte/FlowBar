@@ -1,6 +1,6 @@
 [package]
 name = "flowbar"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lightweight Rust + Tauri v2 Windows 10/11 taskbar system & network monitor"
 authors = ["Moebyte"]
 edition = "2021"

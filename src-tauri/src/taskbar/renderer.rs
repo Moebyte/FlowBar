@@ -21,6 +21,7 @@ struct MetricCell {
     color_hex: String,
     kind: CellKind,
     color_label_as_value: bool,
+    is_alert: bool,
 }
 
 #[cfg(windows)]
@@ -44,6 +45,7 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_up.clone(),
             kind: CellKind::Speed,
             color_label_as_value: !cn,
+            is_alert: false,
         });
         cells.push(MetricCell {
             label: if cn { "下载:" } else { "↓" }.to_string(),
@@ -51,26 +53,31 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_down.clone(),
             kind: CellKind::Speed,
             color_label_as_value: !cn,
+            is_alert: false,
         });
     }
 
     if tb.show_cpu {
+        let is_alert = tb.enable_alerts && metrics.cpu_percent >= tb.alert_cpu_percent as f32;
         cells.push(MetricCell {
             label: if cn { "CPU:" } else { "CPU" }.to_string(),
             value: format!("{:>3.0}%", metrics.cpu_percent),
             color_hex: tb.color_cpu.clone(),
             kind: CellKind::Percent,
             color_label_as_value: false,
+            is_alert,
         });
     }
 
     if tb.show_mem {
+        let is_alert = tb.enable_alerts && metrics.mem_percent >= tb.alert_mem_percent as f32;
         cells.push(MetricCell {
             label: if cn { "内存:" } else { "MEM" }.to_string(),
             value: format!("{:>3.0}%", metrics.mem_percent),
             color_hex: tb.color_mem.clone(),
             kind: CellKind::Percent,
             color_label_as_value: false,
+            is_alert,
         });
     }
 
@@ -85,6 +92,7 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_gpu.clone(),
             kind: CellKind::Percent,
             color_label_as_value: false,
+            is_alert: false,
         });
     }
 
@@ -96,15 +104,19 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_disk.clone(),
             kind: CellKind::Speed,
             color_label_as_value: false,
+            is_alert: false,
         });
     }
 
     if tb.show_temp {
-        let temp_val = metrics
-            .cpu_temp_c
-            .or(metrics.gpu_temp_c)
+        let temp_num = metrics.cpu_temp_c.or(metrics.gpu_temp_c);
+        let temp_val = temp_num
             .map(|t| format!("{:>2.0}°C", t))
             .unwrap_or_else(|| "--°C".to_string());
+        let is_alert = tb.enable_alerts
+            && temp_num
+                .map(|t| t >= tb.alert_temp_c as f32)
+                .unwrap_or(false);
         let label = if cn {
             if metrics.cpu_temp_c.is_some() {
                 "CPU:"
@@ -126,6 +138,7 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_temp.clone(),
             kind: CellKind::Temp,
             color_label_as_value: false,
+            is_alert,
         });
     }
 
@@ -136,6 +149,7 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_up.clone(),
             kind: CellKind::Speed,
             color_label_as_value: !cn,
+            is_alert: false,
         });
         cells.push(MetricCell {
             label: if cn { "下载:" } else { "↓" }.to_string(),
@@ -143,6 +157,7 @@ fn build_cells(metrics: &SystemMetrics, cfg: &AppConfig) -> Vec<MetricCell> {
             color_hex: tb.color_down.clone(),
             kind: CellKind::Speed,
             color_label_as_value: !cn,
+            is_alert: false,
         });
     }
 
@@ -433,6 +448,7 @@ pub fn paint_taskbar(
                     col_w,
                     &col.top,
                     label_colorref,
+                    &cfg.taskbar.color_alert,
                     light_theme,
                     follow_theme,
                     uniform_color,
@@ -445,6 +461,7 @@ pub fn paint_taskbar(
                         col_w,
                         bot,
                         label_colorref,
+                        &cfg.taskbar.color_alert,
                         light_theme,
                         follow_theme,
                         uniform_color,
@@ -459,6 +476,7 @@ pub fn paint_taskbar(
                     col_w,
                     &col.top,
                     label_colorref,
+                    &cfg.taskbar.color_alert,
                     light_theme,
                     follow_theme,
                     uniform_color,
@@ -488,13 +506,24 @@ unsafe fn draw_cell(
     col_w: i32,
     cell: &MetricCell,
     label_colorref: windows::Win32::Foundation::COLORREF,
+    alert_hex: &str,
     light_theme: bool,
     follow_theme: bool,
     uniform_color: bool,
 ) {
     use windows::Win32::Graphics::Gdi::{SetTextColor, TextOutW};
 
-    let (vr, vg, vb) = adapt_color_for_theme(&cell.color_hex, light_theme, follow_theme, uniform_color);
+    let (vr, vg, vb) = if cell.is_alert {
+        let (ar, ag, ab) = parse_hex_rgb(alert_hex);
+        if light_theme {
+            // Deepen slightly on light taskbar for crisp contrast
+            (((ar as f32) * 0.88) as u8, ((ag as f32) * 0.72) as u8, ((ab as f32) * 0.72) as u8)
+        } else {
+            (ar, ag, ab)
+        }
+    } else {
+        adapt_color_for_theme(&cell.color_hex, light_theme, follow_theme, uniform_color)
+    };
     let val_colorref = rgb_to_colorref(vr, vg, vb);
 
     let lbl_wide: Vec<u16> = cell.label.encode_utf16().collect();
