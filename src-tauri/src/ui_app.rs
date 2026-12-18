@@ -1,0 +1,189 @@
+//! Ephemeral Tauri v2 dashboard process (`flowbar.exe --ui --ipc-port P --ipc-token T`).
+//! Exits completely as soon as the user closes the window so 100% of WebView2 RAM is reclaimed.
+
+use crate::config::{AppConfig, UiTheme};
+use crate::ipc::{IpcClient, IpcCommand, RuntimeInfo};
+use crate::monitor::network::NetworkAdapterInfo;
+use crate::monitor::SystemMetrics;
+use crate::storage::traffic::TrafficSummary;
+use std::time::Duration;
+use tauri::{Emitter, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
+
+struct UiState {
+    client: IpcClient,
+}
+
+fn to_tauri_theme(ui_theme: UiTheme) -> Option<Theme> {
+    match ui_theme {
+        UiTheme::System => None,
+        UiTheme::Light => Some(Theme::Light),
+        UiTheme::Dark => Some(Theme::Dark),
+    }
+}
+
+#[tauri::command]
+fn get_config(state: State<'_, UiState>) -> Result<AppConfig, String> {
+    state.client.call(IpcCommand::GetConfig)
+}
+
+#[tauri::command]
+fn update_config(
+    app: tauri::AppHandle,
+    state: State<'_, UiState>,
+    new_config: AppConfig,
+) -> Result<AppConfig, String> {
+    let saved: AppConfig = state.client.call(IpcCommand::UpdateConfig(new_config))?;
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_theme(to_tauri_theme(saved.general.ui_theme));
+    }
+    let _ = app.emit("config-updated", &saved);
+    Ok(saved)
+}
+
+#[tauri::command]
+fn reset_config(app: tauri::AppHandle, state: State<'_, UiState>) -> Result<AppConfig, String> {
+    let def: AppConfig = state.client.call(IpcCommand::ResetConfig)?;
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_theme(to_tauri_theme(def.general.ui_theme));
+    }
+    let _ = app.emit("config-updated", &def);
+    Ok(def)
+}
+
+#[tauri::command]
+fn import_traffic_monitor_ini(
+    app: tauri::AppHandle,
+    state: State<'_, UiState>,
+    ini_content: String,
+) -> Result<AppConfig, String> {
+    let imported: AppConfig = state
+        .client
+        .call(IpcCommand::ImportTrafficMonitorIni(ini_content))?;
+    let _ = app.emit("config-updated", &imported);
+    Ok(imported)
+}
+
+#[tauri::command]
+fn get_metrics(state: State<'_, UiState>) -> Result<SystemMetrics, String> {
+    state.client.call(IpcCommand::GetMetrics)
+}
+
+#[tauri::command]
+fn get_adapters(state: State<'_, UiState>) -> Result<Vec<NetworkAdapterInfo>, String> {
+    state.client.call(IpcCommand::GetAdapters)
+}
+
+#[tauri::command]
+fn get_traffic_summary(
+    state: State<'_, UiState>,
+    days: Option<i64>,
+) -> Result<TrafficSummary, String> {
+    state.client.get_traffic_summary(days.unwrap_or(30))
+}
+
+#[tauri::command]
+fn clear_traffic_history(state: State<'_, UiState>) -> Result<TrafficSummary, String> {
+    state.client.call(IpcCommand::ClearTrafficHistory)
+}
+
+#[tauri::command]
+fn get_runtime_info(state: State<'_, UiState>) -> Result<RuntimeInfo, String> {
+    state.client.call(IpcCommand::GetRuntimeInfo)
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("仅允许打开安全的 https:// 链接".to_string());
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::{w, PCWSTR};
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let wide: Vec<u16> = trimmed.encode_utf16().chain(std::iter::once(0)).collect();
+        let res = ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        if (res.0 as isize) <= 32 {
+            return Err("调用系统浏览器打开链接失败".to_string());
+        }
+    }
+    Ok(())
+}
+
+pub fn run_ui(ipc_port: u16, ipc_token: String) {
+    let client = IpcClient {
+        port: ipc_port,
+        token: ipc_token,
+    };
+
+    let initial_theme = client
+        .call::<AppConfig>(IpcCommand::GetConfig)
+        .map(|c| c.general.ui_theme)
+        .unwrap_or_default();
+
+    let poll_client = client.clone();
+
+    tauri::Builder::default()
+        .manage(UiState { client })
+        .setup(move |app| {
+            let mut builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("FlowBar - 系统与网络监控")
+                    .inner_size(1000.0, 690.0)
+                    .min_inner_size(820.0, 560.0)
+                    .center()
+                    .resizable(true);
+            if let Some(t) = to_tauri_theme(initial_theme) {
+                builder = builder.theme(Some(t));
+            }
+            if let Ok(win) = builder.build() {
+                let _ = win.set_focus();
+            }
+
+            // Stream metrics from daemon to the open dashboard window; if daemon exits, close UI too.
+            let handle = app.handle().clone();
+            let _ = std::thread::Builder::new()
+                .name("flowbar-ui-poller".to_string())
+                .spawn(move || loop {
+                    match poll_client.call::<SystemMetrics>(IpcCommand::GetMetrics) {
+                        Ok(m) => {
+                            let _ = handle.emit("metrics-update", &m);
+                        }
+                        Err(_) => {
+                            handle.exit(0);
+                            break;
+                        }
+                    }
+                    let interval = poll_client
+                        .call::<AppConfig>(IpcCommand::GetConfig)
+                        .map(|c| c.general.refresh_interval_ms.clamp(500, 5000))
+                        .unwrap_or(1000);
+                    std::thread::sleep(Duration::from_millis(interval));
+                });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_config,
+            update_config,
+            reset_config,
+            import_traffic_monitor_ini,
+            get_metrics,
+            get_adapters,
+            get_traffic_summary,
+            clear_traffic_history,
+            get_runtime_info,
+            open_external_url,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running FlowBar UI");
+}

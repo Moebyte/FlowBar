@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect x="4" y="4" width="120" height="120" rx="32" fill="#2563EB"/>
+  <!-- Mint-cyan secondary flow bars (representing taskbar data stream) -->
+  <rect x="52" y="56" width="44" height="15" rx="7.5" fill="#A5F3FC"/>
+  <rect x="52" y="80" width="28" height="15" rx="7.5" fill="#A5F3FC"/>
+  <!-- Pure white primary folded-F flow ribbon -->
+  <path d="M36 92 V42 C36 37.5 39.5 34 44 34 H90" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

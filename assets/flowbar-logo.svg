@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 128" fill="none">
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="#2563EB"/>
+  <rect x="52" y="57" width="42" height="14" rx="7" fill="#A5F3FC"/>
+  <rect x="52" y="79" width="26" height="14" rx="7" fill="#A5F3FC"/>
+  <path d="M37 91 V44 C37 39.5 40.5 36 45 36 H88" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="142" y="85" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif" font-size="60" font-weight="800" letter-spacing="-1.5">
+    <tspan fill="#172B4D">Flow</tspan><tspan fill="#2563EB">Bar</tspan>
+  </text>
+</svg>
