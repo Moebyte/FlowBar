@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   AppConfig,
+  GpuDeviceInfo,
   NetworkAdapterInfo,
   SystemMetrics,
   UiTheme,
@@ -44,6 +45,8 @@ const EMPTY_METRICS: SystemMetrics = {
   mem_percent: 0,
   mem_used_bytes: 0,
   mem_total_bytes: 0,
+  battery_percent: null,
+  battery_charging: null,
   disk_read_bps: 0,
   disk_write_bps: 0,
   disk_active_percent: 0,
@@ -64,6 +67,7 @@ export function App() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS);
   const [adapters, setAdapters] = useState<NetworkAdapterInfo[]>([]);
+  const [gpus, setGpus] = useState<GpuDeviceInfo[]>([]);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
     window.matchMedia("(prefers-color-scheme: dark)").matches
   );
@@ -91,6 +95,7 @@ export function App() {
     invoke<AppConfig>("get_config").then(setConfig).catch(console.error);
     invoke<SystemMetrics>("get_metrics").then(setMetrics).catch(console.error);
     invoke<NetworkAdapterInfo[]>("get_adapters").then(setAdapters).catch(console.error);
+    invoke<GpuDeviceInfo[]>("get_gpus").then(setGpus).catch(() => {});
 
     let unlistenMetrics: (() => void) | undefined;
     let unlistenConfig: (() => void) | undefined;
@@ -129,6 +134,7 @@ export function App() {
 
     const adapterPoll = setInterval(() => {
       invoke<NetworkAdapterInfo[]>("get_adapters").then(setAdapters).catch(() => {});
+      invoke<GpuDeviceInfo[]>("get_gpus").then(setGpus).catch(() => {});
     }, 5000);
 
     return () => {
@@ -279,6 +285,7 @@ export function App() {
             <GeneralSettings
               config={config}
               adapters={adapters}
+              gpus={gpus}
               lang={lang}
               onUpdate={handleUpdateConfig}
               onReset={handleResetConfig}

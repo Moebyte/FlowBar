@@ -79,11 +79,51 @@ impl AppLanguage {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskbarMonitorMode {
+    Primary,
+    Secondary,
+    All,
+}
+
+impl Default for TaskbarMonitorMode {
+    fn default() -> Self {
+        Self::Primary
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricItemKind {
+    Net,
+    Cpu,
+    Mem,
+    Gpu,
+    Disk,
+    Temp,
+}
+
+pub const DEFAULT_ITEM_ORDER: [MetricItemKind; 6] = [
+    MetricItemKind::Net,
+    MetricItemKind::Cpu,
+    MetricItemKind::Mem,
+    MetricItemKind::Gpu,
+    MetricItemKind::Disk,
+    MetricItemKind::Temp,
+];
+
+pub fn default_item_order() -> Vec<MetricItemKind> {
+    DEFAULT_ITEM_ORDER.to_vec()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
     /// None = auto-aggregate active physical interfaces; Some(luid_str) = specific adapter
     pub selected_interface: Option<String>,
+    /// None = auto-select primary GPU; Some("nvml:0" | "adl:0") = specific GPU
+    pub selected_gpu: Option<String>,
     pub refresh_interval_ms: u64,
     pub speed_unit: SpeedUnit,
     pub ui_theme: UiTheme,
@@ -95,12 +135,15 @@ pub struct GeneralConfig {
     pub lhm_url: String,
     /// GitHub repository for online update checks (format: "owner/repo")
     pub update_repo: String,
+    /// Optional GitHub download mirror prefix (e.g. "https://gh-proxy.com/")
+    pub update_mirror: String,
 }
 
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             selected_interface: None,
+            selected_gpu: None,
             refresh_interval_ms: 1000,
             speed_unit: SpeedUnit::BytesPerSec,
             ui_theme: UiTheme::System,
@@ -110,6 +153,7 @@ impl Default for GeneralConfig {
             hide_in_fullscreen: true,
             lhm_url: String::new(),
             update_repo: "Moebyte/FlowBar".to_string(),
+            update_mirror: String::new(),
         }
     }
 }
@@ -119,6 +163,8 @@ impl Default for GeneralConfig {
 pub struct TaskbarConfig {
     pub enabled: bool,
     pub show_tooltip: bool,
+    pub monitor_mode: TaskbarMonitorMode,
+    pub smart_avoid: bool,
     pub layout: TaskbarLayout,
     pub label_style: LabelStyle,
     pub uniform_color: bool,
@@ -133,6 +179,7 @@ pub struct TaskbarConfig {
     pub show_gpu: bool,
     pub show_disk: bool,
     pub show_temp: bool,
+    pub item_order: Vec<MetricItemKind>,
     pub font_family: String,
     pub font_size: i32,
     pub font_bold: bool,
@@ -159,6 +206,8 @@ impl Default for TaskbarConfig {
         Self {
             enabled: true,
             show_tooltip: true,
+            monitor_mode: TaskbarMonitorMode::Primary,
+            smart_avoid: true,
             layout: TaskbarLayout::TwoRow,
             label_style: if is_cjk {
                 LabelStyle::Chinese
@@ -177,6 +226,7 @@ impl Default for TaskbarConfig {
             show_gpu: false,
             show_disk: false,
             show_temp: false,
+            item_order: default_item_order(),
             // "Microsoft YaHei" is the canonical Windows face name for 微软雅黑 and works across all locales
             font_family: if is_cjk {
                 "Microsoft YaHei".to_string()
@@ -266,6 +316,19 @@ impl AppConfig {
         self.taskbar.alert_cpu_percent = self.taskbar.alert_cpu_percent.clamp(50, 100);
         self.taskbar.alert_mem_percent = self.taskbar.alert_mem_percent.clamp(50, 100);
         self.taskbar.alert_temp_c = self.taskbar.alert_temp_c.clamp(45, 110);
+
+        let mut normalized = Vec::with_capacity(DEFAULT_ITEM_ORDER.len());
+        for item in &self.taskbar.item_order {
+            if !normalized.contains(item) {
+                normalized.push(*item);
+            }
+        }
+        for item in DEFAULT_ITEM_ORDER {
+            if !normalized.contains(&item) {
+                normalized.push(item);
+            }
+        }
+        self.taskbar.item_order = normalized;
     }
 
     pub fn load() -> Self {

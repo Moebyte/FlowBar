@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
-import { AppConfig, SystemMetrics, TaskbarConfig, formatSpeed } from "../types";
+import { AlertTriangle, ArrowDown, ArrowUp } from "lucide-react";
+import {
+  AppConfig,
+  MetricItemKind,
+  SystemMetrics,
+  TaskbarConfig,
+  TaskbarMonitorMode,
+  formatSpeed,
+} from "../types";
 import { LangCode, TEXT } from "../i18n";
 
 interface Props {
@@ -36,14 +43,30 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, lang, 
     });
   };
 
-  const toggleItems: { key: keyof TaskbarConfig; label: string; colorKey: keyof TaskbarConfig }[] = [
-    { key: "show_net", label: t.style.itemNet, colorKey: "color_down" },
-    { key: "show_cpu", label: t.style.itemCpu, colorKey: "color_cpu" },
-    { key: "show_mem", label: t.style.itemMem, colorKey: "color_mem" },
-    { key: "show_gpu", label: t.style.itemGpu, colorKey: "color_gpu" },
-    { key: "show_disk", label: t.style.itemDisk, colorKey: "color_disk" },
-    { key: "show_temp", label: t.style.itemTemp, colorKey: "color_temp" },
-  ];
+  const itemMeta: Record<
+    MetricItemKind,
+    { key: keyof TaskbarConfig; label: string; colorKey: keyof TaskbarConfig }
+  > = {
+    net: { key: "show_net", label: t.style.itemNet, colorKey: "color_down" },
+    cpu: { key: "show_cpu", label: t.style.itemCpu, colorKey: "color_cpu" },
+    mem: { key: "show_mem", label: t.style.itemMem, colorKey: "color_mem" },
+    gpu: { key: "show_gpu", label: t.style.itemGpu, colorKey: "color_gpu" },
+    disk: { key: "show_disk", label: t.style.itemDisk, colorKey: "color_disk" },
+    temp: { key: "show_temp", label: t.style.itemTemp, colorKey: "color_temp" },
+  };
+
+  const defaultOrder: MetricItemKind[] = ["net", "cpu", "mem", "gpu", "disk", "temp"];
+  const itemOrder: MetricItemKind[] =
+    tb.item_order && tb.item_order.length === 6 ? tb.item_order : defaultOrder;
+
+  const moveItem = (idx: number, delta: -1 | 1) => {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= itemOrder.length) return;
+    const copy = [...itemOrder];
+    const [picked] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, picked);
+    patchTaskbar({ item_order: copy });
+  };
 
   const colorPickers: { key: keyof TaskbarConfig; label: string }[] = [
     { key: "color_up", label: t.style.cUp },
@@ -65,56 +88,53 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, lang, 
       : tb.color_label;
 
   const previewCells: { label: string; val: string; color: string }[] = [];
-  if (tb.show_net) {
-    previewCells.push({
-      label: cn ? "上传:" : "↑",
-      val: formatSpeed(metrics.upload_bps, config.general.speed_unit),
-      color: tb.uniform_color ? uniformText : tb.color_up,
-    });
-    previewCells.push({
-      label: cn ? "下载:" : "↓",
-      val: formatSpeed(metrics.download_bps, config.general.speed_unit),
-      color: tb.uniform_color ? uniformText : tb.color_down,
-    });
-  }
-  if (tb.show_cpu) {
-    const hot = tb.enable_alerts && metrics.cpu_percent >= tb.alert_cpu_percent;
-    previewCells.push({
-      label: cn ? "CPU:" : "CPU",
-      val: `${metrics.cpu_percent.toFixed(0)}%`,
-      color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_cpu,
-    });
-  }
-  if (tb.show_mem) {
-    const hot = tb.enable_alerts && metrics.mem_percent >= tb.alert_mem_percent;
-    previewCells.push({
-      label: cn ? "内存:" : "MEM",
-      val: `${metrics.mem_percent.toFixed(0)}%`,
-      color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_mem,
-    });
-  }
-  if (tb.show_gpu) {
-    previewCells.push({
-      label: cn ? "显卡:" : "GPU",
-      val: metrics.gpu_percent !== null ? `${metrics.gpu_percent.toFixed(0)}%` : "--%",
-      color: tb.uniform_color ? uniformText : tb.color_gpu,
-    });
-  }
-  if (tb.show_disk) {
-    previewCells.push({
-      label: cn ? "硬盘:" : "DSK",
-      val: formatSpeed(metrics.disk_read_bps + metrics.disk_write_bps, "bytes_per_sec"),
-      color: tb.uniform_color ? uniformText : tb.color_disk,
-    });
-  }
-  if (tb.show_temp) {
-    const tempVal = metrics.cpu_temp_c ?? metrics.gpu_temp_c;
-    const hot = tb.enable_alerts && tempVal !== null && tempVal >= tb.alert_temp_c;
-    previewCells.push({
-      label: cn ? "温度:" : "TMP",
-      val: tempVal !== null ? `${tempVal.toFixed(0)}°C` : "--°C",
-      color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_temp,
-    });
+  for (const kind of itemOrder) {
+    if (kind === "net" && tb.show_net) {
+      previewCells.push({
+        label: cn ? "上传:" : "↑",
+        val: formatSpeed(metrics.upload_bps, config.general.speed_unit),
+        color: tb.uniform_color ? uniformText : tb.color_up,
+      });
+      previewCells.push({
+        label: cn ? "下载:" : "↓",
+        val: formatSpeed(metrics.download_bps, config.general.speed_unit),
+        color: tb.uniform_color ? uniformText : tb.color_down,
+      });
+    } else if (kind === "cpu" && tb.show_cpu) {
+      const hot = tb.enable_alerts && metrics.cpu_percent >= tb.alert_cpu_percent;
+      previewCells.push({
+        label: cn ? "CPU:" : "CPU",
+        val: `${metrics.cpu_percent.toFixed(0)}%`,
+        color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_cpu,
+      });
+    } else if (kind === "mem" && tb.show_mem) {
+      const hot = tb.enable_alerts && metrics.mem_percent >= tb.alert_mem_percent;
+      previewCells.push({
+        label: cn ? "内存:" : "MEM",
+        val: `${metrics.mem_percent.toFixed(0)}%`,
+        color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_mem,
+      });
+    } else if (kind === "gpu" && tb.show_gpu) {
+      previewCells.push({
+        label: cn ? "显卡:" : "GPU",
+        val: metrics.gpu_percent !== null ? `${metrics.gpu_percent.toFixed(0)}%` : "--%",
+        color: tb.uniform_color ? uniformText : tb.color_gpu,
+      });
+    } else if (kind === "disk" && tb.show_disk) {
+      previewCells.push({
+        label: cn ? "硬盘:" : "DSK",
+        val: formatSpeed(metrics.disk_read_bps + metrics.disk_write_bps, "bytes_per_sec"),
+        color: tb.uniform_color ? uniformText : tb.color_disk,
+      });
+    } else if (kind === "temp" && tb.show_temp) {
+      const tempVal = metrics.cpu_temp_c ?? metrics.gpu_temp_c;
+      const hot = tb.enable_alerts && tempVal !== null && tempVal >= tb.alert_temp_c;
+      previewCells.push({
+        label: cn ? "温度:" : "TMP",
+        val: tempVal !== null ? `${tempVal.toFixed(0)}°C` : "--°C",
+        color: hot ? tb.color_alert : tb.uniform_color ? uniformText : tb.color_temp,
+      });
+    }
   }
 
   return (
@@ -268,6 +288,45 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, lang, 
             />
           </label>
 
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="text-xs text-slate-700 dark:text-slate-300">
+              {t.style.smartAvoid}
+            </span>
+            <input
+              type="checkbox"
+              checked={tb.smart_avoid ?? true}
+              onChange={(e) => patchTaskbar({ smart_avoid: e.target.checked })}
+              className="h-4 w-4 accent-[#2563EB]"
+            />
+          </label>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-700 dark:text-slate-300">
+              {t.style.monitorMode}
+            </span>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ["primary", t.style.monPrimary],
+                  ["secondary", t.style.monSecondary],
+                  ["all", t.style.monAll],
+                ] as [TaskbarMonitorMode, string][]
+              ).map(([val, lbl]) => (
+                <button
+                  key={val}
+                  onClick={() => patchTaskbar({ monitor_mode: val })}
+                  className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                    (tb.monitor_mode ?? "primary") === val
+                      ? "bg-[#2563EB] font-medium text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-700 dark:text-slate-300">{t.style.layout}</span>
             <div className="flex gap-1.5">
@@ -352,27 +411,52 @@ export const StyleSettings: React.FC<Props> = ({ config, metrics, isDark, lang, 
             <div className="mb-2 text-xs text-slate-500 dark:text-slate-400">
               {t.style.itemsHint}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {toggleItems.map((item) => {
+            <div className="space-y-1.5">
+              {itemOrder.map((kind, idx) => {
+                const item = itemMeta[kind];
                 const active = Boolean(tb[item.key]);
                 return (
-                  <button
-                    key={item.key}
-                    onClick={() => patchTaskbar({ [item.key]: !active } as Partial<TaskbarConfig>)}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition ${
+                  <div
+                    key={kind}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-1.5 text-xs transition ${
                       active
-                        ? "border-[#2563EB]/50 bg-[#2563EB]/8 text-slate-900 dark:bg-blue-500/12 dark:text-slate-100"
-                        : "border-slate-200 bg-slate-50/70 text-slate-500 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400 dark:hover:border-slate-700"
+                        ? "border-[#2563EB]/45 bg-[#2563EB]/8 text-slate-900 dark:bg-blue-500/12 dark:text-slate-100"
+                        : "border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400"
                     }`}
                   >
-                    <span>{item.label}</span>
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{
-                        backgroundColor: active ? String(tb[item.colorKey]) : "#94A3B8",
-                      }}
-                    />
-                  </button>
+                    <button
+                      onClick={() =>
+                        patchTaskbar({ [item.key]: !active } as Partial<TaskbarConfig>)
+                      }
+                      className="flex flex-1 items-center gap-2 text-left"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: active ? String(tb[item.colorKey]) : "#94A3B8",
+                        }}
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => moveItem(idx, -1)}
+                        disabled={idx === 0}
+                        title="Up"
+                        className="rounded p-1 text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-800"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => moveItem(idx, 1)}
+                        disabled={idx === itemOrder.length - 1}
+                        title="Down"
+                        className="rounded p-1 text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-800"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>

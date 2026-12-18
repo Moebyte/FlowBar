@@ -37,11 +37,15 @@ pub enum IpcCommand {
     UpdateConfig(AppConfig),
     ResetConfig,
     ImportTrafficMonitorIni(String),
+    ImportConfigToml(String),
+    ExportConfigToml,
     GetAdapters,
+    GetGpus,
     GetTrafficSummary(i64),
     ClearTrafficHistory,
     GetRuntimeInfo,
     TakeUiAction,
+    QuitDaemon,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

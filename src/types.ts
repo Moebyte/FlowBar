@@ -3,9 +3,12 @@ export type TaskbarLayout = "two_row" | "single_row";
 export type LabelStyle = "chinese" | "compact";
 export type UiTheme = "system" | "light" | "dark";
 export type AppLanguage = "auto" | "zh_cn" | "en_us";
+export type TaskbarMonitorMode = "primary" | "secondary" | "all";
+export type MetricItemKind = "net" | "cpu" | "mem" | "gpu" | "disk" | "temp";
 
 export interface GeneralConfig {
   selected_interface: string | null;
+  selected_gpu: string | null;
   refresh_interval_ms: number;
   speed_unit: SpeedUnit;
   ui_theme: UiTheme;
@@ -15,11 +18,14 @@ export interface GeneralConfig {
   hide_in_fullscreen: boolean;
   lhm_url: string;
   update_repo: string;
+  update_mirror: string;
 }
 
 export interface TaskbarConfig {
   enabled: boolean;
   show_tooltip: boolean;
+  monitor_mode: TaskbarMonitorMode;
+  smart_avoid: boolean;
   layout: TaskbarLayout;
   label_style: LabelStyle;
   uniform_color: boolean;
@@ -34,6 +40,7 @@ export interface TaskbarConfig {
   show_gpu: boolean;
   show_disk: boolean;
   show_temp: boolean;
+  item_order: MetricItemKind[];
   font_family: string;
   font_size: number;
   font_bold: boolean;
@@ -67,6 +74,8 @@ export interface SystemMetrics {
   mem_percent: number;
   mem_used_bytes: number;
   mem_total_bytes: number;
+  battery_percent: number | null;
+  battery_charging: boolean | null;
   disk_read_bps: number;
   disk_write_bps: number;
   disk_active_percent: number;
@@ -89,6 +98,12 @@ export interface NetworkAdapterInfo {
   is_up: boolean;
   in_octets: number;
   out_octets: number;
+}
+
+export interface GpuDeviceInfo {
+  id: string;
+  name: string;
+  vendor: string;
 }
 
 export interface DailyTraffic {

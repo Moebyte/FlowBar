@@ -4,6 +4,8 @@ pub struct SystemSample {
     pub mem_percent: f32,
     pub mem_used_bytes: u64,
     pub mem_total_bytes: u64,
+    pub battery_percent: Option<u8>,
+    pub battery_charging: Option<bool>,
 }
 
 pub struct SystemMonitor {
@@ -28,6 +30,7 @@ impl SystemMonitor {
     #[cfg(windows)]
     pub fn sample(&mut self) -> SystemSample {
         use windows::Win32::Foundation::FILETIME;
+        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
         use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
         use windows::Win32::System::Threading::GetSystemTimes;
 
@@ -77,11 +80,26 @@ impl SystemMonitor {
             }
         }
 
+        let mut battery_percent = None;
+        let mut battery_charging = None;
+        unsafe {
+            let mut power = SYSTEM_POWER_STATUS::default();
+            if GetSystemPowerStatus(&mut power).is_ok() {
+                // BatteryFlag bit 128 = No system battery; BatteryLifePercent 255 = Unknown
+                if (power.BatteryFlag & 128) == 0 && power.BatteryLifePercent <= 100 {
+                    battery_percent = Some(power.BatteryLifePercent);
+                    battery_charging = Some(power.ACLineStatus == 1 || (power.BatteryFlag & 8) != 0);
+                }
+            }
+        }
+
         SystemSample {
             cpu_percent,
             mem_percent,
             mem_used_bytes,
             mem_total_bytes,
+            battery_percent,
+            battery_charging,
         }
     }
 

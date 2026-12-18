@@ -329,6 +329,27 @@ pub mod imp {
             });
         }
 
+        if let Some(pct) = m.battery_percent {
+            let charging = m.battery_charging.unwrap_or(false);
+            let status_txt = if zh {
+                if charging {
+                    if pct >= 100 { "已充满" } else { "充电中" }
+                } else {
+                    "使用电池"
+                }
+            } else if charging {
+                if pct >= 100 { "Full" } else { "Charging" }
+            } else {
+                "Battery"
+            };
+            let low_bat = !charging && pct <= 15;
+            rows.push(TipRow {
+                label: if zh { "电池 (Battery)" } else { "Battery" }.to_string(),
+                value: format!("{pct}% · {status_txt}"),
+                accent: if low_bat { Some(rgb(220, 38, 38)) } else { None },
+            });
+        }
+
         rows
     }
 

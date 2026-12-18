@@ -51,6 +51,41 @@ mod imp {
         }
     }
 
+    pub fn sync_path_if_enabled() {
+        unsafe {
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_READ, &mut hkey).is_err() {
+                return;
+            }
+            let mut buf = [0u16; 1024];
+            let mut byte_len = (buf.len() * std::mem::size_of::<u16>()) as u32;
+            let ok = RegQueryValueExW(
+                hkey,
+                VALUE_NAME,
+                None,
+                None,
+                Some(buf.as_mut_ptr() as *mut u8),
+                Some(&mut byte_len),
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+
+            if !ok {
+                return;
+            }
+            let wchar_len = (byte_len as usize / 2).min(buf.len());
+            let current_val = String::from_utf16_lossy(&buf[..wchar_len])
+                .trim_end_matches('\0')
+                .to_string();
+            if let Ok(exe) = std::env::current_exe() {
+                let expected = format!("\"{}\" --minimized", exe.display());
+                if !current_val.eq_ignore_ascii_case(&expected) {
+                    let _ = set_enabled(true);
+                }
+            }
+        }
+    }
+
     /// Returns true if Windows system taskbar uses light theme (`SystemUsesLightTheme == 1`).
     pub fn is_system_light_theme() -> bool {
         unsafe {
@@ -84,9 +119,10 @@ mod imp {
     pub fn set_enabled(_enable: bool) -> Result<(), String> {
         Ok(())
     }
+    pub fn sync_path_if_enabled() {}
     pub fn is_system_light_theme() -> bool {
         false
     }
 }
 
-pub use imp::{is_enabled, is_system_light_theme, set_enabled};
+pub use imp::{is_enabled, is_system_light_theme, set_enabled, sync_path_if_enabled};

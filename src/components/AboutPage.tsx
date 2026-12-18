@@ -21,9 +21,12 @@ interface RuntimeInfo {
 }
 
 interface UpdateResult {
-  status: "idle" | "checking" | "up_to_date" | "available" | "error";
+  status: "idle" | "checking" | "up_to_date" | "available" | "installing" | "installed" | "error";
   latestVersion?: string;
   releaseUrl?: string;
+  assetName?: string;
+  assetUrl?: string;
+  checksumsUrl?: string;
   notes?: string;
   message?: string;
 }
@@ -50,6 +53,7 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
   const t = TEXT[lang];
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [repoDraft, setRepoDraft] = useState(config.general.update_repo || "Moebyte/FlowBar");
+  const [mirrorDraft, setMirrorDraft] = useState(config.general.update_mirror || "");
   const [updateState, setUpdateState] = useState<UpdateResult>({ status: "idle" });
   const updateCardRef = useRef<HTMLDivElement | null>(null);
   const lastAutoCheckSeqRef = useRef(0);
@@ -59,12 +63,16 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
   }, [config.general.update_repo]);
 
   useEffect(() => {
+    setMirrorDraft(config.general.update_mirror || "");
+  }, [config.general.update_mirror]);
+
+  useEffect(() => {
     invoke<RuntimeInfo>("get_runtime_info")
       .then(setRuntime)
       .catch(() => {});
   }, []);
 
-  const currentVersion = runtime?.version || "0.2.0";
+  const currentVersion = runtime?.version || "0.3.0";
   const repoSlug = (config.general.update_repo || "Moebyte/FlowBar").trim();
 
   const openUrl = (url: string) => {
@@ -78,7 +86,11 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
       .replace(/\/+$/, "");
     onUpdate({
       ...config,
-      general: { ...config.general, update_repo: cleaned || "Moebyte/FlowBar" },
+      general: {
+        ...config.general,
+        update_repo: cleaned || "Moebyte/FlowBar",
+        update_mirror: mirrorDraft.trim(),
+      },
     });
   };
 
@@ -98,16 +110,17 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
     }
 
     setUpdateState({ status: "checking" });
-    let activeVersion = runtime?.version;
-    if (!activeVersion) {
+    let info = runtime;
+    if (!info) {
       try {
-        const info = await invoke<RuntimeInfo>("get_runtime_info");
+        info = await invoke<RuntimeInfo>("get_runtime_info");
         setRuntime(info);
-        activeVersion = info.version;
       } catch {
-        activeVersion = currentVersion;
+        info = null;
       }
     }
+    const activeVersion = info?.version || currentVersion;
+    const isPortable = Boolean(info?.is_portable);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
 
@@ -143,6 +156,7 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
         tag_name?: string;
         html_url?: string;
         body?: string;
+        assets?: { name?: string; browser_download_url?: string }[];
       };
       const latest = (data.tag_name || "").trim();
       if (!latest) {
@@ -154,10 +168,19 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
       }
 
       if (compareSemver(latest, activeVersion) > 0) {
+        const assets = data.assets || [];
+        const sumsAsset = assets.find((a) => a.name === "SHA256SUMS.txt");
+        const pkgAsset = assets.find((a) => {
+          const n = (a.name || "").toLowerCase();
+          return isPortable ? n.endsWith("_portable.zip") : n.endsWith("-setup.exe");
+        });
         setUpdateState({
           status: "available",
           latestVersion: latest,
           releaseUrl: data.html_url || `https://github.com/${targetRepo}/releases/latest`,
+          assetName: pkgAsset?.name,
+          assetUrl: pkgAsset?.browser_download_url,
+          checksumsUrl: sumsAsset?.browser_download_url,
           notes: (data.body || "").slice(0, 320),
         });
       } else {
@@ -176,6 +199,31 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
             ? "连接 GitHub 超时或网络不可达，请检查网络/代理设置"
             : "Unable to reach GitHub. Please check your network or proxy.",
       });
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateState.assetName || !updateState.assetUrl || !updateState.checksumsUrl) {
+      return;
+    }
+    setUpdateState((prev) => ({ ...prev, status: "installing", message: t.about.installing }));
+    try {
+      await invoke("install_release_update", {
+        request: {
+          asset_name: updateState.assetName,
+          asset_url: updateState.assetUrl,
+          checksums_url: updateState.checksumsUrl,
+          mirror_prefix: mirrorDraft.trim(),
+          is_portable: Boolean(runtime?.is_portable),
+        },
+      });
+      setUpdateState((prev) => ({ ...prev, status: "installed", message: t.about.installDone }));
+    } catch (err) {
+      setUpdateState((prev) => ({
+        ...prev,
+        status: "error",
+        message: String(err),
+      }));
     }
   };
 
@@ -282,22 +330,44 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
           </div>
         )}
 
-        {updateState.status === "available" && (
+        {(updateState.status === "available" ||
+          updateState.status === "installing" ||
+          updateState.status === "installed") && (
           <div className="space-y-2.5 rounded-xl border border-blue-500/30 bg-blue-50/70 p-3.5 dark:bg-blue-500/10">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#2563EB] dark:text-blue-300">
                 <Sparkles className="h-4 w-4" />
                 <span>{t.about.foundNew(updateState.latestVersion || "")}</span>
               </div>
-              {updateState.releaseUrl && (
-                <button
-                  onClick={() => openUrl(updateState.releaseUrl!)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
-                >
-                  <span>{t.about.goDownload}</span>
-                  <ExternalLink className="h-3 w-3" />
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {updateState.assetUrl && updateState.checksumsUrl && (
+                  <button
+                    onClick={handleInstallUpdate}
+                    disabled={
+                      updateState.status === "installing" || updateState.status === "installed"
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+                  >
+                    <CloudDownload className="h-3.5 w-3.5" />
+                    <span>
+                      {updateState.status === "installing"
+                        ? t.about.installing
+                        : updateState.status === "installed"
+                          ? t.about.installDone
+                          : t.about.installNow}
+                    </span>
+                  </button>
+                )}
+                {updateState.releaseUrl && (
+                  <button
+                    onClick={() => openUrl(updateState.releaseUrl!)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-white px-3 py-1 text-xs font-medium text-[#2563EB] hover:bg-blue-50 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-slate-800"
+                  >
+                    <span>{t.about.goDownload}</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
             </div>
             {updateState.notes && (
               <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
@@ -313,21 +383,35 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-          <span className="text-xs text-slate-500 dark:text-slate-400">{t.about.repoLabel}</span>
-          <input
-            type="text"
-            value={repoDraft}
-            onChange={(e) => setRepoDraft(e.target.value)}
-            placeholder="owner/repo (Moebyte/FlowBar)"
-            className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-          />
-          <button
-            onClick={handleSaveRepo}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            {t.about.saveRepo}
-          </button>
+        <div className="space-y-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500 dark:text-slate-400">{t.about.repoLabel}</span>
+            <input
+              type="text"
+              value={repoDraft}
+              onChange={(e) => setRepoDraft(e.target.value)}
+              placeholder="owner/repo (Moebyte/FlowBar)"
+              className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              {t.about.mirrorLabel}
+            </span>
+            <input
+              type="text"
+              value={mirrorDraft}
+              onChange={(e) => setMirrorDraft(e.target.value)}
+              placeholder={t.about.mirrorPlaceholder}
+              className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            />
+            <button
+              onClick={handleSaveRepo}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {t.about.saveRepo}
+            </button>
+          </div>
         </div>
       </div>
 

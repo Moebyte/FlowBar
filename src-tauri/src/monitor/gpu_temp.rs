@@ -1,5 +1,13 @@
+use serde::{Deserialize, Serialize};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GpuDeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub vendor: String,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct GpuTempSample {
@@ -43,10 +51,15 @@ type FnNvmlDeviceGetTemperature = unsafe extern "C" fn(NvmlDevice, u32, *mut u32
 type FnNvmlDeviceGetMemoryInfo = unsafe extern "C" fn(NvmlDevice, *mut NvmlMemory) -> NvmlReturn;
 type FnNvmlDeviceGetName = unsafe extern "C" fn(NvmlDevice, *mut u8, u32) -> NvmlReturn;
 
+struct NvmlDeviceEntry {
+    id: String,
+    handle: NvmlDevice,
+    name: String,
+}
+
 struct NvmlBackend {
     _lib: libloading::Library,
-    device: NvmlDevice,
-    gpu_name: String,
+    devices: Vec<NvmlDeviceEntry>,
     fn_shutdown: FnNvmlShutdown,
     fn_util: FnNvmlDeviceGetUtilization,
     fn_temp: FnNvmlDeviceGetTemperature,
@@ -86,29 +99,39 @@ impl NvmlBackend {
                 return None;
             }
 
-            let mut device: NvmlDevice = std::ptr::null_mut();
-            if fn_handle(0, &mut device) != 0 || device.is_null() {
+            let mut devices = Vec::new();
+            for idx in 0..count.min(16) {
+                let mut device: NvmlDevice = std::ptr::null_mut();
+                if fn_handle(idx, &mut device) != 0 || device.is_null() {
+                    continue;
+                }
+                let mut gpu_name = format!("NVIDIA GPU #{idx}");
+                if let Some(f) = fn_name {
+                    let mut buf = [0u8; 96];
+                    if f(device, buf.as_mut_ptr(), buf.len() as u32) == 0 {
+                        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        if let Ok(s) = std::str::from_utf8(&buf[..end]) {
+                            if !s.trim().is_empty() {
+                                gpu_name = s.trim().to_string();
+                            }
+                        }
+                    }
+                }
+                devices.push(NvmlDeviceEntry {
+                    id: format!("nvml:{idx}"),
+                    handle: device,
+                    name: gpu_name,
+                });
+            }
+
+            if devices.is_empty() {
                 let _ = fn_shutdown();
                 return None;
             }
 
-            let mut gpu_name = "NVIDIA GPU".to_string();
-            if let Some(f) = fn_name {
-                let mut buf = [0u8; 96];
-                if f(device, buf.as_mut_ptr(), buf.len() as u32) == 0 {
-                    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-                    if let Ok(s) = std::str::from_utf8(&buf[..end]) {
-                        if !s.trim().is_empty() {
-                            gpu_name = s.trim().to_string();
-                        }
-                    }
-                }
-            }
-
             Some(Self {
                 _lib: lib,
-                device,
-                gpu_name,
+                devices,
                 fn_shutdown,
                 fn_util,
                 fn_temp,
@@ -117,24 +140,35 @@ impl NvmlBackend {
         }
     }
 
-    fn sample(&self) -> (Option<f32>, Option<f32>, Option<u64>, Option<u64>) {
+    fn device_infos(&self) -> Vec<GpuDeviceInfo> {
+        self.devices
+            .iter()
+            .map(|d| GpuDeviceInfo {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                vendor: "NVIDIA".to_string(),
+            })
+            .collect()
+    }
+
+    fn sample_handle(&self, handle: NvmlDevice) -> (Option<f32>, Option<f32>, Option<u64>, Option<u64>) {
         unsafe {
             let mut util = NvmlUtilization::default();
-            let gpu_pct = if (self.fn_util)(self.device, &mut util) == 0 {
+            let gpu_pct = if (self.fn_util)(handle, &mut util) == 0 {
                 Some((util.gpu as f32).clamp(0.0, 100.0))
             } else {
                 None
             };
 
             let mut temp = 0u32;
-            let gpu_temp = if (self.fn_temp)(self.device, 0, &mut temp) == 0 {
+            let gpu_temp = if (self.fn_temp)(handle, 0, &mut temp) == 0 {
                 Some(temp as f32)
             } else {
                 None
             };
 
             let mut mem = NvmlMemory::default();
-            let (mem_used, mem_total) = if (self.fn_mem)(self.device, &mut mem) == 0 {
+            let (mem_used, mem_total) = if (self.fn_mem)(handle, &mut mem) == 0 {
                 (Some(mem.used / (1024 * 1024)), Some(mem.total / (1024 * 1024)))
             } else {
                 (None, None)
@@ -142,6 +176,31 @@ impl NvmlBackend {
 
             (gpu_pct, gpu_temp, mem_used, mem_total)
         }
+    }
+
+    fn sample(
+        &self,
+        selected_id: Option<&str>,
+    ) -> Option<(String, Option<f32>, Option<f32>, Option<u64>, Option<u64>)> {
+        if let Some(id) = selected_id {
+            let dev = self.devices.iter().find(|d| d.id == id)?;
+            let (pct, temp, mu, mt) = self.sample_handle(dev.handle);
+            return Some((dev.name.clone(), pct, temp, mu, mt));
+        }
+
+        // Auto mode: pick the NVIDIA GPU with highest active utilization (fallback to index 0)
+        let mut best: Option<(String, Option<f32>, Option<f32>, Option<u64>, Option<u64>)> = None;
+        for dev in &self.devices {
+            let (pct, temp, mu, mt) = self.sample_handle(dev.handle);
+            let replace = match &best {
+                None => true,
+                Some((_, best_pct, _, _, _)) => pct.unwrap_or(-1.0) > best_pct.unwrap_or(-1.0),
+            };
+            if replace {
+                best = Some((dev.name.clone(), pct, temp, mu, mt));
+            }
+        }
+        best
     }
 }
 
@@ -298,11 +357,17 @@ type FnAdl2Od5Temp =
 type FnAdl2Od5Activity =
     unsafe extern "system" fn(AdlContextHandle, i32, *mut AdlPmActivity) -> i32;
 
+struct AmdAdapterEntry {
+    id: String,
+    adapter_index: i32,
+    name: String,
+    has_sensors: bool,
+}
+
 struct AmdAdlBackend {
     _lib: libloading::Library,
     context: AdlContextHandle,
-    adapter_index: i32,
-    gpu_name: String,
+    adapters: Vec<AmdAdapterEntry>,
     fn_destroy: FnAdl2Destroy,
     fn_pmlog: Option<FnAdl2PmLog>,
     fn_odn_temp: Option<FnAdl2OdnTemp>,
@@ -360,12 +425,19 @@ impl AmdAdlBackend {
                 return None;
             }
 
-            // Pick the first present AMD adapter that actually responds to at least one sensor call
-            let mut chosen: Option<(i32, String)> = None;
+            // Deduplicate physical AMD adapters by PCI (bus, device, function)
+            let mut seen_pci: Vec<(i32, i32, i32)> = Vec::new();
+            let mut adapters: Vec<AmdAdapterEntry> = Vec::new();
             for info in &infos {
                 if info.i_present == 0 && info.i_exist == 0 {
                     continue;
                 }
+                let pci_key = (info.i_bus_number, info.i_device_number, info.i_function_number);
+                if seen_pci.contains(&pci_key) {
+                    continue;
+                }
+                seen_pci.push(pci_key);
+
                 let idx = info.i_adapter_index;
                 let end = info
                     .str_adapter_name
@@ -391,25 +463,23 @@ impl AmdAdlBackend {
                     fn_od5_temp,
                     fn_od5_activity,
                 );
-                if probe.0.is_some() || probe.1.is_some() {
-                    chosen = Some((idx, name));
-                    break;
-                }
-                if chosen.is_none() {
-                    chosen = Some((idx, name));
-                }
+                adapters.push(AmdAdapterEntry {
+                    id: format!("adl:{idx}"),
+                    adapter_index: idx,
+                    name,
+                    has_sensors: probe.0.is_some() || probe.1.is_some(),
+                });
             }
 
-            let Some((adapter_index, gpu_name)) = chosen else {
+            if adapters.is_empty() {
                 let _ = fn_destroy(context);
                 return None;
-            };
+            }
 
             Some(Self {
                 _lib: lib,
                 context,
-                adapter_index,
-                gpu_name,
+                adapters,
                 fn_destroy,
                 fn_pmlog,
                 fn_odn_temp,
@@ -502,18 +572,38 @@ impl AmdAdlBackend {
         (gpu_pct, gpu_temp)
     }
 
-    fn sample(&self) -> (Option<f32>, Option<f32>) {
-        unsafe {
+    fn device_infos(&self) -> Vec<GpuDeviceInfo> {
+        self.adapters
+            .iter()
+            .map(|a| GpuDeviceInfo {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                vendor: "AMD".to_string(),
+            })
+            .collect()
+    }
+
+    fn sample(&self, selected_id: Option<&str>) -> Option<(String, Option<f32>, Option<f32>)> {
+        let target = if let Some(id) = selected_id {
+            self.adapters.iter().find(|a| a.id == id)?
+        } else {
+            self.adapters
+                .iter()
+                .find(|a| a.has_sensors)
+                .or_else(|| self.adapters.first())?
+        };
+        let (pct, temp) = unsafe {
             Self::probe_sensors(
                 self.context,
-                self.adapter_index,
+                target.adapter_index,
                 self.fn_pmlog,
                 self.fn_odn_temp,
                 self.fn_odn_perf,
                 self.fn_od5_temp,
                 self.fn_od5_activity,
             )
-        }
+        };
+        Some((target.name.clone(), pct, temp))
     }
 }
 
@@ -744,11 +834,7 @@ pub struct GpuTempMonitor {
 impl GpuTempMonitor {
     pub fn new() -> Self {
         let nvml = NvmlBackend::try_load();
-        let amd_adl = if nvml.is_none() {
-            AmdAdlBackend::try_load()
-        } else {
-            None
-        };
+        let amd_adl = AmdAdlBackend::try_load();
 
         Self {
             nvml,
@@ -762,6 +848,17 @@ impl GpuTempMonitor {
         }
     }
 
+    pub fn available_gpus(&self) -> Vec<GpuDeviceInfo> {
+        let mut out = Vec::new();
+        if let Some(ref nv) = self.nvml {
+            out.extend(nv.device_infos());
+        }
+        if let Some(ref amd) = self.amd_adl {
+            out.extend(amd.device_infos());
+        }
+        out
+    }
+
     #[cfg(windows)]
     fn sample_pdh_lazy(&mut self) -> Option<f32> {
         if !self.pdh_tried {
@@ -771,38 +868,52 @@ impl GpuTempMonitor {
         self.pdh_gpu.as_mut().and_then(|p| p.sample())
     }
 
-    pub fn sample(&mut self, lhm_url: &str) -> GpuTempSample {
+    pub fn sample(&mut self, lhm_url: &str, selected_gpu: Option<&str>) -> GpuTempSample {
         let mut out = GpuTempSample::default();
         let mut sources: Vec<&str> = Vec::new();
 
-        if let Some(ref nv) = self.nvml {
-            let (pct, temp, mem_u, mem_t) = nv.sample();
-            out.gpu_name = nv.gpu_name.clone();
-            out.gpu_percent = pct;
-            out.gpu_temp_c = temp;
-            out.gpu_mem_used_mb = mem_u;
-            out.gpu_mem_total_mb = mem_t;
-            if temp.is_some() {
-                sources.push("NVIDIA NVML");
+        let explicit_amd = selected_gpu.map(|s| s.starts_with("adl:")).unwrap_or(false);
+        let explicit_nv = selected_gpu.map(|s| s.starts_with("nvml:")).unwrap_or(false);
+
+        let mut sampled_nv = false;
+        if !explicit_amd {
+            if let Some(ref nv) = self.nvml {
+                let nv_sel = if explicit_nv { selected_gpu } else { None };
+                if let Some((name, pct, temp, mem_u, mem_t)) = nv.sample(nv_sel) {
+                    out.gpu_name = name;
+                    out.gpu_percent = pct;
+                    out.gpu_temp_c = temp;
+                    out.gpu_mem_used_mb = mem_u;
+                    out.gpu_mem_total_mb = mem_t;
+                    if temp.is_some() {
+                        sources.push("NVIDIA NVML");
+                    }
+                    sampled_nv = true;
+                }
             }
-        } else if let Some(ref amd) = self.amd_adl {
-            let (pct, temp) = amd.sample();
-            out.gpu_name = amd.gpu_name.clone();
-            out.gpu_percent = pct;
-            out.gpu_temp_c = temp;
-            if temp.is_some() {
-                sources.push("AMD ADL");
-            }
-            // Only initialize PDH GPU counter if ADL didn't report GPU activity %
-            #[cfg(windows)]
-            if out.gpu_percent.is_none() {
-                out.gpu_percent = self.sample_pdh_lazy();
-            }
-        } else {
-            #[cfg(windows)]
-            {
-                out.gpu_name = "系统 GPU (PDH)".to_string();
-                out.gpu_percent = self.sample_pdh_lazy();
+        }
+
+        if !sampled_nv {
+            if let Some(ref amd) = self.amd_adl {
+                let amd_sel = if explicit_amd { selected_gpu } else { None };
+                if let Some((name, pct, temp)) = amd.sample(amd_sel) {
+                    out.gpu_name = name;
+                    out.gpu_percent = pct;
+                    out.gpu_temp_c = temp;
+                    if temp.is_some() {
+                        sources.push("AMD ADL");
+                    }
+                    #[cfg(windows)]
+                    if out.gpu_percent.is_none() {
+                        out.gpu_percent = self.sample_pdh_lazy();
+                    }
+                }
+            } else {
+                #[cfg(windows)]
+                {
+                    out.gpu_name = "系统 GPU (PDH)".to_string();
+                    out.gpu_percent = self.sample_pdh_lazy();
+                }
             }
         }
 

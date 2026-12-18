@@ -3,9 +3,11 @@
 
 use crate::config::{AppConfig, UiTheme};
 use crate::ipc::{IpcClient, IpcCommand, RuntimeInfo, UiAction};
+use crate::monitor::gpu_temp::GpuDeviceInfo;
 use crate::monitor::network::NetworkAdapterInfo;
 use crate::monitor::SystemMetrics;
 use crate::storage::traffic::TrafficSummary;
+use crate::updater::{download_verify_and_stage_update, UpdateInstallRequest, UpdateInstallResult};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,6 +69,27 @@ fn import_traffic_monitor_ini(
 }
 
 #[tauri::command]
+fn import_config_toml(
+    app: tauri::AppHandle,
+    state: State<'_, UiState>,
+    toml_content: String,
+) -> Result<AppConfig, String> {
+    let imported: AppConfig = state
+        .client
+        .call(IpcCommand::ImportConfigToml(toml_content))?;
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_theme(to_tauri_theme(imported.general.ui_theme));
+    }
+    let _ = app.emit("config-updated", &imported);
+    Ok(imported)
+}
+
+#[tauri::command]
+fn export_config_toml(state: State<'_, UiState>) -> Result<String, String> {
+    state.client.call(IpcCommand::ExportConfigToml)
+}
+
+#[tauri::command]
 fn get_metrics(state: State<'_, UiState>) -> Result<SystemMetrics, String> {
     state.client.call(IpcCommand::GetMetrics)
 }
@@ -74,6 +97,11 @@ fn get_metrics(state: State<'_, UiState>) -> Result<SystemMetrics, String> {
 #[tauri::command]
 fn get_adapters(state: State<'_, UiState>) -> Result<Vec<NetworkAdapterInfo>, String> {
     state.client.call(IpcCommand::GetAdapters)
+}
+
+#[tauri::command]
+fn get_gpus(state: State<'_, UiState>) -> Result<Vec<GpuDeviceInfo>, String> {
+    state.client.call(IpcCommand::GetGpus)
 }
 
 #[tauri::command]
@@ -98,6 +126,26 @@ fn get_runtime_info(state: State<'_, UiState>) -> Result<RuntimeInfo, String> {
 fn take_ui_action(state: State<'_, UiState>) -> Result<Option<UiAction>, String> {
     state.ui_ready.store(true, Ordering::Release);
     state.client.call(IpcCommand::TakeUiAction)
+}
+
+#[tauri::command]
+async fn install_release_update(
+    app: tauri::AppHandle,
+    state: State<'_, UiState>,
+    request: UpdateInstallRequest,
+) -> Result<UpdateInstallResult, String> {
+    let client = state.client.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || download_verify_and_stage_update(&request))
+        .await
+        .map_err(|e| format!("更新任务异常中止: {e}"))??;
+    // Gracefully close daemon & UI so the installer or portable updater can replace flowbar.exe immediately
+    let _ = client.call::<bool>(IpcCommand::QuitDaemon);
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        handle.exit(0);
+    });
+    Ok(res)
 }
 
 #[tauri::command]
@@ -213,12 +261,16 @@ pub fn run_ui(ipc_port: u16, ipc_token: String) {
             update_config,
             reset_config,
             import_traffic_monitor_ini,
+            import_config_toml,
+            export_config_toml,
             get_metrics,
             get_adapters,
+            get_gpus,
             get_traffic_summary,
             clear_traffic_history,
             get_runtime_info,
             take_ui_action,
+            install_release_update,
             open_external_url,
         ])
         .run(tauri::generate_context!())

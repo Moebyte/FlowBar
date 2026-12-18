@@ -8,6 +8,7 @@ mod single_instance;
 mod storage;
 mod taskbar;
 mod ui_app;
+mod updater;
 mod win_tray;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FolderOpen, Import, RotateCcw, ShieldCheck } from "lucide-react";
+import { Download, FolderOpen, Import, RotateCcw, ShieldCheck, Upload } from "lucide-react";
 import {
   AppConfig,
   AppLanguage,
   GeneralConfig,
+  GpuDeviceInfo,
   NetworkAdapterInfo,
   SpeedUnit,
   UiTheme,
@@ -20,6 +21,7 @@ interface RuntimeInfo {
 interface Props {
   config: AppConfig;
   adapters: NetworkAdapterInfo[];
+  gpus: GpuDeviceInfo[];
   lang: LangCode;
   onUpdate: (next: AppConfig) => void;
   onReset: () => void;
@@ -40,6 +42,7 @@ function decodeIniBuffer(buf: ArrayBuffer): string {
 export const GeneralSettings: React.FC<Props> = ({
   config,
   adapters,
+  gpus,
   lang,
   onUpdate,
   onReset,
@@ -48,7 +51,9 @@ export const GeneralSettings: React.FC<Props> = ({
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
   const [lhmDraft, setLhmDraft] = useState(config.general.lhm_url);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [configMsg, setConfigMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const tomlInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setLhmDraft(config.general.lhm_url);
@@ -91,6 +96,44 @@ export const GeneralSettings: React.FC<Props> = ({
         ok: false,
         msg: lang === "zh" ? `导入失败：${String(err)}` : `Import failed: ${String(err)}`,
       });
+    }
+  };
+
+  const handleExportToml = async () => {
+    try {
+      const toml = await invoke<string>("export_config_toml");
+      const blob = new Blob([toml], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "flowbar-config.toml";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setConfigMsg({
+        ok: true,
+        msg: lang === "zh" ? "已导出 flowbar-config.toml" : "Exported flowbar-config.toml",
+      });
+    } catch (err) {
+      setConfigMsg({ ok: false, msg: String(err) });
+    }
+  };
+
+  const handleImportToml = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = await invoke<AppConfig>("import_config_toml", { tomlContent: text });
+      onUpdate(imported);
+      setConfigMsg({
+        ok: true,
+        msg: lang === "zh" ? `已恢复配置：${file.name}` : `Restored config from ${file.name}`,
+      });
+    } catch (err) {
+      setConfigMsg({ ok: false, msg: String(err) });
     }
   };
 
@@ -259,6 +302,33 @@ export const GeneralSettings: React.FC<Props> = ({
           </select>
         </div>
 
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              {t.general.gpu}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              {t.general.gpuDesc}
+            </div>
+          </div>
+          <select
+            value={config.general.selected_gpu ?? ""}
+            onChange={(e) =>
+              patchGeneral({
+                selected_gpu: e.target.value === "" ? null : e.target.value,
+              })
+            }
+            className="max-w-[280px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+          >
+            <option value="">{t.general.gpuAuto}</option>
+            {gpus.map((g) => (
+              <option key={g.id} value={g.id}>
+                [{g.vendor}] {g.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
@@ -401,20 +471,56 @@ export const GeneralSettings: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 px-4 py-3 text-xs dark:border-slate-800/80 dark:bg-slate-900/50">
-        <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-          <FolderOpen className="h-4 w-4 text-slate-400 dark:text-slate-500" />
-          <span className="font-mono text-[11px]">
-            {runtimeInfo?.config_path || "%APPDATA%\\FlowBar\\config.toml"}
-          </span>
+      <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 px-4 py-3 text-xs dark:border-slate-800/80 dark:bg-slate-900/50">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+            <FolderOpen className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+            <span className="font-mono text-[11px]">
+              {runtimeInfo?.config_path || "%APPDATA%\\FlowBar\\config.toml"}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={tomlInputRef}
+              type="file"
+              accept=".toml"
+              onChange={handleImportToml}
+              className="hidden"
+            />
+            <button
+              onClick={handleExportToml}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {t.general.configExport}
+            </button>
+            <button
+              onClick={() => tomlInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {t.general.configImport}
+            </button>
+            <button
+              onClick={onReset}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t.common.resetDefault}
+            </button>
+          </div>
         </div>
-        <button
-          onClick={onReset}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          {t.common.resetDefault}
-        </button>
+        {configMsg && (
+          <div
+            className={`text-[11px] ${
+              configMsg.ok
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-rose-600 dark:text-rose-400"
+            }`}
+          >
+            {configMsg.msg}
+          </div>
+        )}
       </div>
     </div>
   );

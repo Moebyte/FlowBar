@@ -8,6 +8,7 @@ use crate::import_tm::apply_traffic_monitor_ini;
 use crate::ipc::{
     generate_session_token, spawn_ipc_server, IpcCommand, RuntimeInfo, StateSnapshot, UiAction,
 };
+use crate::monitor::gpu_temp::GpuDeviceInfo;
 use crate::monitor::network::NetworkAdapterInfo;
 use crate::monitor::{CollectNeeds, MetricsCollector, SystemMetrics};
 use crate::single_instance;
@@ -123,6 +124,9 @@ pub fn run_daemon() {
         return;
     };
 
+    // Heal stale portable autostart registry path if user moved the portable folder
+    autostart::sync_path_if_enabled();
+
     let mut initial_config = AppConfig::load();
     initial_config.general.auto_start = autostart::is_enabled();
 
@@ -132,6 +136,7 @@ pub fn run_daemon() {
     let config_arc = Arc::new(RwLock::new(initial_config));
     let metrics_arc = Arc::new(RwLock::new(SystemMetrics::default()));
     let adapters_arc = Arc::new(RwLock::new(Vec::<NetworkAdapterInfo>::new()));
+    let gpus_arc = Arc::new(RwLock::new(Vec::<GpuDeviceInfo>::new()));
     let traffic_arc = Arc::new(Mutex::new(TrafficStore::load()));
     let ui_active_until = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
     let pending_ui_action = Arc::new(Mutex::new(Option::<UiAction>::None));
@@ -143,6 +148,7 @@ pub fn run_daemon() {
         let cfg_r = config_arc.clone();
         let met_r = metrics_arc.clone();
         let adp_r = adapters_arc.clone();
+        let gpu_r = gpus_arc.clone();
         let trf_r = traffic_arc.clone();
         let ntf_r = notifier.clone();
         let ui_ts = ui_active_until.clone();
@@ -193,8 +199,30 @@ pub fn run_daemon() {
                 ntf_r.notify_config_changed();
                 serde_json::to_value(imported).map_err(|e| e.to_string())
             }
+            IpcCommand::ImportConfigToml(toml_text) => {
+                let mut imported: AppConfig =
+                    toml::from_str(&toml_text).map_err(|e| format!("TOML 配置解析失败: {e}"))?;
+                imported.sanitize();
+                let prev_auto = cfg_r.read().general.auto_start;
+                if imported.general.auto_start != prev_auto {
+                    let _ = autostart::set_enabled(imported.general.auto_start);
+                }
+                imported.general.auto_start = autostart::is_enabled();
+                imported.save()?;
+                *cfg_r.write() = imported.clone();
+                ntf_r.notify_config_changed();
+                serde_json::to_value(imported).map_err(|e| e.to_string())
+            }
+            IpcCommand::ExportConfigToml => {
+                let cur = cfg_r.read().clone();
+                let content = toml::to_string_pretty(&cur).map_err(|e| e.to_string())?;
+                serde_json::to_value(content).map_err(|e| e.to_string())
+            }
             IpcCommand::GetAdapters => {
                 serde_json::to_value(adp_r.read().clone()).map_err(|e| e.to_string())
+            }
+            IpcCommand::GetGpus => {
+                serde_json::to_value(gpu_r.read().clone()).map_err(|e| e.to_string())
             }
             IpcCommand::GetTrafficSummary(days) => {
                 let summary = trf_r.lock().summary(days);
@@ -217,6 +245,10 @@ pub fn run_daemon() {
                 let action = ui_act.lock().take();
                 serde_json::to_value(action).map_err(|e| e.to_string())
             }
+            IpcCommand::QuitDaemon => {
+                ntf_r.notify_quit();
+                serde_json::to_value(true).map_err(|e| e.to_string())
+            }
         }
         })
         .unwrap_or(0)
@@ -229,6 +261,7 @@ pub fn run_daemon() {
         let cfg_s = config_arc.clone();
         let met_s = metrics_arc.clone();
         let adp_s = adapters_arc.clone();
+        let gpu_s = gpus_arc.clone();
         let trf_s = traffic_arc.clone();
         let ntf_s = notifier.clone();
         let ui_ts = ui_active_until.clone();
@@ -243,11 +276,12 @@ pub fn run_daemon() {
 
                 loop {
                     let ui_open = Instant::now() < *ui_ts.lock();
-                    let (interval_ms, selected_if, lhm_url, hide_fs, needs) = {
+                    let (interval_ms, selected_if, selected_gpu, lhm_url, hide_fs, needs) = {
                         let c = cfg_s.read();
                         (
                             c.general.refresh_interval_ms,
                             c.general.selected_interface.clone(),
+                            c.general.selected_gpu.clone(),
                             c.general.lhm_url.clone(),
                             c.general.hide_in_fullscreen,
                             CollectNeeds {
@@ -268,8 +302,12 @@ pub fn run_daemon() {
                         needs
                     };
 
-                    let (mut sample, adapters, d_up, d_down) =
-                        collector.collect(selected_if.as_deref(), &lhm_url, effective_needs);
+                    let (mut sample, adapters, gpus, d_up, d_down) = collector.collect(
+                        selected_if.as_deref(),
+                        selected_gpu.as_deref(),
+                        &lhm_url,
+                        effective_needs,
+                    );
 
                     {
                         let mut store = trf_s.lock();
@@ -286,6 +324,9 @@ pub fn run_daemon() {
 
                     *met_s.write() = sample;
                     *adp_s.write() = adapters;
+                    if !gpus.is_empty() {
+                        *gpu_s.write() = gpus;
+                    }
                     ntf_s.notify_refresh();
 
                     ticks = ticks.wrapping_add(1);
