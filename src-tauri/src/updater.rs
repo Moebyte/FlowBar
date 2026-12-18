@@ -300,9 +300,10 @@ fn winhttp_download_https(_url: &str, _max_bytes: usize) -> Result<Vec<u8>, Stri
 }
 
 /// Downloads `SHA256SUMS.txt` and the target release asset, strictly verifies SHA-256,
-/// then launches the NSIS `/UPDATE` installer (or a portable-mode swap script).
+/// then launches the detached NSIS `/P /UPDATE /R` installer (or a UTF-8 BOM portable swap script).
 pub fn download_verify_and_stage_update(
     req: &UpdateInstallRequest,
+    daemon_pid: u32,
 ) -> Result<UpdateInstallResult, String> {
     let asset_name = req.asset_name.trim();
     if asset_name.is_empty()
@@ -345,12 +346,19 @@ pub fn download_verify_and_stage_update(
         use std::os::windows::process::CommandExt;
         use std::process::Command;
 
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ui_pid = std::process::id();
+
         if !req.is_portable {
             if !asset_name.to_ascii_lowercase().ends_with(".exe") {
                 return Err("安装模式更新包必须为 .exe 安装程序".to_string());
             }
+            // /P = passive progress bar (no click-through), /UPDATE = keep config/autostart, /R = auto-relaunch
             Command::new(&asset_path)
-                .arg("/UPDATE")
+                .args(["/P", "/UPDATE", "/R"])
+                .current_dir(&stage_dir)
+                .creation_flags(CREATE_NEW_PROCESS_GROUP)
                 .spawn()
                 .map_err(|e| format!("启动安装程序失败: {e}"))?;
             return Ok(UpdateInstallResult {
@@ -368,40 +376,67 @@ pub fn download_verify_and_stage_update(
                 .ok_or_else(|| "无法定位便携版目录".to_string())?;
             let extract_dir = stage_dir.join("extract");
             let script_path = stage_dir.join("apply_portable_update.ps1");
+            let log_path = stage_dir.join("update.log");
 
             let ps_script = format!(
                 "$ErrorActionPreference = 'Stop'\n\
                  $zip = '{}'\n\
                  $ext = '{}'\n\
                  $dst = '{}'\n\
-                 $exe = Join-Path $dst 'flowbar.exe'\n\
-                 Expand-Archive -Path $zip -DestinationPath $ext -Force\n\
-                 $newExe = Join-Path $ext 'flowbar.exe'\n\
-                 if (-not (Test-Path $newExe)) {{ exit 1 }}\n\
-                 for ($i = 0; $i -lt 40; $i++) {{\n\
-                   try {{\n\
-                     Copy-Item $newExe $exe -Force\n\
-                     break\n\
-                   }} catch {{\n\
+                 $exe = '{}'\n\
+                 $log = '{}'\n\
+                 $pids = @({}, {}) | Where-Object {{ $_ -gt 0 }} | Select-Object -Unique\n\
+                 try {{\n\
+                   Start-Sleep -Milliseconds 700\n\
+                   for ($w = 0; $w -lt 20; $w++) {{\n\
+                     $alive = @($pids | Where-Object {{ Get-Process -Id $_ -ErrorAction SilentlyContinue }})\n\
+                     if ($alive.Count -eq 0) {{ break }}\n\
+                     if ($w -ge 10) {{\n\
+                       foreach ($p in $alive) {{ Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }}\n\
+                     }}\n\
                      Start-Sleep -Milliseconds 300\n\
                    }}\n\
-                 }}\n\
-                 foreach ($f in @('README.md', 'LICENSE')) {{\n\
-                   $srcF = Join-Path $ext $f\n\
-                   if (Test-Path $srcF) {{ Copy-Item $srcF (Join-Path $dst $f) -Force -ErrorAction SilentlyContinue }}\n\
-                 }}\n\
-                 Start-Process -FilePath $exe\n\
-                 Start-Sleep -Seconds 2\n\
-                 Remove-Item -Recurse -Force '{}' -ErrorAction SilentlyContinue\n",
+                   Expand-Archive -Path $zip -DestinationPath $ext -Force\n\
+                   $newExe = Join-Path $ext 'flowbar.exe'\n\
+                   if (-not (Test-Path $newExe)) {{ throw 'flowbar.exe missing in archive' }}\n\
+                   $copied = $false\n\
+                   for ($i = 0; $i -lt 40; $i++) {{\n\
+                     try {{\n\
+                       Copy-Item -LiteralPath $newExe -Destination $exe -Force\n\
+                       $copied = $true\n\
+                       break\n\
+                     }} catch {{\n\
+                       Start-Sleep -Milliseconds 300\n\
+                     }}\n\
+                   }}\n\
+                   if (-not $copied) {{ throw 'failed to overwrite target executable' }}\n\
+                   foreach ($f in @('README.md', 'LICENSE')) {{\n\
+                     $srcF = Join-Path $ext $f\n\
+                     if (Test-Path $srcF) {{ Copy-Item -LiteralPath $srcF -Destination (Join-Path $dst $f) -Force -ErrorAction SilentlyContinue }}\n\
+                   }}\n\
+                   Start-Process -FilePath $exe -WorkingDirectory $dst\n\
+                   Start-Sleep -Seconds 2\n\
+                   Remove-Item -LiteralPath '{}' -Recurse -Force -ErrorAction SilentlyContinue\n\
+                 }} catch {{\n\
+                   $_ | Out-String | Set-Content -LiteralPath $log -Encoding UTF8\n\
+                   exit 1\n\
+                 }}\n",
                 asset_path.display().to_string().replace('\'', "''"),
                 extract_dir.display().to_string().replace('\'', "''"),
                 install_dir.display().to_string().replace('\'', "''"),
+                current_exe.display().to_string().replace('\'', "''"),
+                log_path.display().to_string().replace('\'', "''"),
+                ui_pid,
+                daemon_pid,
                 stage_dir.display().to_string().replace('\'', "''"),
             );
-            std::fs::write(&script_path, ps_script)
+            // Write UTF-8 WITH BOM so Windows PowerShell 5.1 reads Chinese/Unicode paths properly
+            let mut script_bytes = Vec::with_capacity(3 + ps_script.len());
+            script_bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+            script_bytes.extend_from_slice(ps_script.as_bytes());
+            std::fs::write(&script_path, script_bytes)
                 .map_err(|e| format!("写入便携版替换脚本失败: {e}"))?;
 
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             Command::new("powershell.exe")
                 .args([
                     "-NoProfile",
@@ -412,7 +447,8 @@ pub fn download_verify_and_stage_update(
                     "-File",
                 ])
                 .arg(&script_path)
-                .creation_flags(CREATE_NO_WINDOW)
+                .current_dir(&stage_dir)
+                .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
                 .spawn()
                 .map_err(|e| format!("启动便携版更新脚本失败: {e}"))?;
 
@@ -424,10 +460,13 @@ pub fn download_verify_and_stage_update(
     }
 
     #[cfg(not(windows))]
-    Ok(UpdateInstallResult {
-        verified_sha256: actual_hash,
-        mode: "noop".to_string(),
-    })
+    {
+        let _ = daemon_pid;
+        Ok(UpdateInstallResult {
+            verified_sha256: actual_hash,
+            mode: "noop".to_string(),
+        })
+    }
 }
 
 #[cfg(test)]

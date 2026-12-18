@@ -72,7 +72,7 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSe
       .catch(() => {});
   }, []);
 
-  const currentVersion = runtime?.version || "0.3.0";
+  const currentVersion = runtime?.version || "0.3.1";
   const repoSlug = (config.general.update_repo || "Moebyte/FlowBar").trim();
 
   const openUrl = (url: string) => {

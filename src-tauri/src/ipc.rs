@@ -13,6 +13,7 @@ pub struct RuntimeInfo {
     pub version: String,
     pub config_path: String,
     pub is_portable: bool,
+    pub daemon_pid: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

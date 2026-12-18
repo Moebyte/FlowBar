@@ -135,15 +135,28 @@ async fn install_release_update(
     request: UpdateInstallRequest,
 ) -> Result<UpdateInstallResult, String> {
     let client = state.client.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || download_verify_and_stage_update(&request))
-        .await
-        .map_err(|e| format!("更新任务异常中止: {e}"))??;
-    // Gracefully close daemon & UI so the installer or portable updater can replace flowbar.exe immediately
-    let _ = client.call::<bool>(IpcCommand::QuitDaemon);
+    let daemon_pid = client
+        .call::<RuntimeInfo>(IpcCommand::GetRuntimeInfo)
+        .map(|i| i.daemon_pid)
+        .unwrap_or(0);
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        download_verify_and_stage_update(&request, daemon_pid)
+    })
+    .await
+    .map_err(|e| format!("更新任务异常中止: {e}"))??;
+
+    // Return Ok(res) to JS first, then gracefully stop daemon & exit UI with hard fallback
+    // so WebView2 teardown can never hang on "applying update...".
     let handle = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
-        handle.exit(0);
+        std::thread::sleep(Duration::from_millis(250));
+        let _ = client.call::<bool>(IpcCommand::QuitDaemon);
+        std::thread::sleep(Duration::from_millis(150));
+        if let Some(win) = handle.get_webview_window("main") {
+            let _ = win.destroy();
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        std::process::exit(0);
     });
     Ok(res)
 }

@@ -238,6 +238,7 @@ pub fn run_daemon() {
                     version: env!("CARGO_PKG_VERSION").to_string(),
                     config_path: AppConfig::config_path().to_string_lossy().to_string(),
                     is_portable: AppConfig::is_portable_mode(),
+                    daemon_pid: std::process::id(),
                 };
                 serde_json::to_value(info).map_err(|e| e.to_string())
             }
@@ -246,7 +247,13 @@ pub fn run_daemon() {
                 serde_json::to_value(action).map_err(|e| e.to_string())
             }
             IpcCommand::QuitDaemon => {
+                let _ = trf_r.lock().save_now();
                 ntf_r.notify_quit();
+                // Watchdog ensures daemon always exits even if the Win32 loop is busy
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    std::process::exit(0);
+                });
                 serde_json::to_value(true).map_err(|e| e.to_string())
             }
         }
