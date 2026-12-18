@@ -23,6 +23,8 @@ pub mod win_tray {
     pub const CMD_TOGGLE_TASKBAR: u32 = 1002;
     pub const CMD_TOGGLE_AUTOSTART: u32 = 1003;
     pub const CMD_QUIT: u32 = 1004;
+    pub const CMD_CHECK_UPDATE: u32 = 1005;
+    pub const CMD_OPEN_ABOUT: u32 = 1006;
     pub const CMD_NIC_AUTO: u32 = 2000;
     pub const CMD_NIC_BASE: u32 = 2001;
 
@@ -171,6 +173,19 @@ pub mod win_tray {
                     auto_start_flag,
                     CMD_TOGGLE_AUTOSTART as usize,
                     if zh { "开机自启动" } else { "Launch at Startup" },
+                );
+                let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
+                append_str(
+                    hmenu,
+                    MF_STRING,
+                    CMD_CHECK_UPDATE as usize,
+                    if zh { "检查更新" } else { "Check for Updates" },
+                );
+                append_str(
+                    hmenu,
+                    MF_STRING,
+                    CMD_OPEN_ABOUT as usize,
+                    if zh { "关于 FlowBar" } else { "About FlowBar" },
                 );
                 let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
                 append_str(

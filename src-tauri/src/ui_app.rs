@@ -2,15 +2,18 @@
 //! Exits completely as soon as the user closes the window so 100% of WebView2 RAM is reclaimed.
 
 use crate::config::{AppConfig, UiTheme};
-use crate::ipc::{IpcClient, IpcCommand, RuntimeInfo};
+use crate::ipc::{IpcClient, IpcCommand, RuntimeInfo, UiAction};
 use crate::monitor::network::NetworkAdapterInfo;
 use crate::monitor::SystemMetrics;
 use crate::storage::traffic::TrafficSummary;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
-use tauri::{Emitter, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 struct UiState {
     client: IpcClient,
+    ui_ready: Arc<AtomicBool>,
 }
 
 fn to_tauri_theme(ui_theme: UiTheme) -> Option<Theme> {
@@ -92,6 +95,12 @@ fn get_runtime_info(state: State<'_, UiState>) -> Result<RuntimeInfo, String> {
 }
 
 #[tauri::command]
+fn take_ui_action(state: State<'_, UiState>) -> Result<Option<UiAction>, String> {
+    state.ui_ready.store(true, Ordering::Release);
+    state.client.call(IpcCommand::TakeUiAction)
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !trimmed.starts_with("https://") {
@@ -131,9 +140,13 @@ pub fn run_ui(ipc_port: u16, ipc_token: String) {
         .unwrap_or_default();
 
     let poll_client = client.clone();
+    let focus_client = client.clone();
+    let ui_ready = Arc::new(AtomicBool::new(false));
+    let ui_ready_poll = ui_ready.clone();
+    let ui_ready_focus = ui_ready.clone();
 
     tauri::Builder::default()
-        .manage(UiState { client })
+        .manage(UiState { client, ui_ready })
         .setup(move |app| {
             let mut builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -147,6 +160,22 @@ pub fn run_ui(ipc_port: u16, ipc_token: String) {
             }
             if let Ok(win) = builder.build() {
                 let _ = win.set_focus();
+                let focus_handle = app.handle().clone();
+                win.on_window_event(move |ev| {
+                    if let WindowEvent::Focused(true) = ev {
+                        if ui_ready_focus.load(Ordering::Acquire) {
+                            let c = focus_client.clone();
+                            let h = focus_handle.clone();
+                            let _ = std::thread::spawn(move || {
+                                if let Ok(Some(action)) =
+                                    c.call::<Option<UiAction>>(IpcCommand::TakeUiAction)
+                                {
+                                    let _ = h.emit("ui-action", &action);
+                                }
+                            });
+                        }
+                    }
+                });
             }
 
             // Stream metrics from daemon to the open dashboard window; if daemon exits, close UI too.
@@ -161,6 +190,13 @@ pub fn run_ui(ipc_port: u16, ipc_token: String) {
                         Err(_) => {
                             handle.exit(0);
                             break;
+                        }
+                    }
+                    if ui_ready_poll.load(Ordering::Acquire) {
+                        if let Ok(Some(action)) =
+                            poll_client.call::<Option<UiAction>>(IpcCommand::TakeUiAction)
+                        {
+                            let _ = handle.emit("ui-action", &action);
                         }
                     }
                     let interval = poll_client
@@ -182,6 +218,7 @@ pub fn run_ui(ipc_port: u16, ipc_token: String) {
             get_traffic_summary,
             clear_traffic_history,
             get_runtime_info,
+            take_ui_action,
             open_external_url,
         ])
         .run(tauri::generate_context!())

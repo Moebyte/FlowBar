@@ -6,7 +6,7 @@ use crate::autostart;
 use crate::config::AppConfig;
 use crate::import_tm::apply_traffic_monitor_ini;
 use crate::ipc::{
-    generate_session_token, spawn_ipc_server, IpcCommand, RuntimeInfo, StateSnapshot,
+    generate_session_token, spawn_ipc_server, IpcCommand, RuntimeInfo, StateSnapshot, UiAction,
 };
 use crate::monitor::network::NetworkAdapterInfo;
 use crate::monitor::{CollectNeeds, MetricsCollector, SystemMetrics};
@@ -134,6 +134,7 @@ pub fn run_daemon() {
     let adapters_arc = Arc::new(RwLock::new(Vec::<NetworkAdapterInfo>::new()));
     let traffic_arc = Arc::new(Mutex::new(TrafficStore::load()));
     let ui_active_until = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
+    let pending_ui_action = Arc::new(Mutex::new(Option::<UiAction>::None));
     let notifier = TaskbarNotifier::new();
 
     // Start local loopback JSON-RPC server for the ephemeral --ui process
@@ -145,6 +146,7 @@ pub fn run_daemon() {
         let trf_r = traffic_arc.clone();
         let ntf_r = notifier.clone();
         let ui_ts = ui_active_until.clone();
+        let ui_act = pending_ui_action.clone();
 
         spawn_ipc_server(session_token.clone(), move |cmd| {
             // Mark UI active so background collector enables full metrics while dashboard is open
@@ -210,6 +212,10 @@ pub fn run_daemon() {
                     is_portable: AppConfig::is_portable_mode(),
                 };
                 serde_json::to_value(info).map_err(|e| e.to_string())
+            }
+            IpcCommand::TakeUiAction => {
+                let action = ui_act.lock().take();
+                serde_json::to_value(action).map_err(|e| e.to_string())
             }
         }
         })
@@ -300,14 +306,36 @@ pub fn run_daemon() {
     }
 
     let ui_open = ui_mgr.clone();
+    let ui_update = ui_mgr.clone();
+    let ui_about = ui_mgr.clone();
     let ui_quit = ui_mgr.clone();
+    let act_open = pending_ui_action.clone();
+    let act_update = pending_ui_action.clone();
+    let act_about = pending_ui_action.clone();
     let cfg_tb = config_arc.clone();
     let cfg_as = config_arc.clone();
     let cfg_nic = config_arc.clone();
     let trf_quit = traffic_arc.clone();
 
     let callbacks = TaskbarCallbacks {
-        on_open_dashboard: Arc::new(move || ui_open.open_or_focus()),
+        on_open_dashboard: Arc::new(move || {
+            *act_open.lock() = None;
+            ui_open.open_or_focus();
+        }),
+        on_check_update: Arc::new(move || {
+            *act_update.lock() = Some(UiAction {
+                tab: "about".to_string(),
+                auto_check_update: true,
+            });
+            ui_update.open_or_focus();
+        }),
+        on_open_about: Arc::new(move || {
+            *act_about.lock() = Some(UiAction {
+                tab: "about".to_string(),
+                auto_check_update: false,
+            });
+            ui_about.open_or_focus();
+        }),
         on_toggle_taskbar: Arc::new(move || {
             let mut c = cfg_tb.write();
             c.taskbar.enabled = !c.taskbar.enabled;

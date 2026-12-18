@@ -15,6 +15,12 @@ pub struct RuntimeInfo {
     pub is_portable: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiAction {
+    pub tab: String,
+    pub auto_check_update: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StateSnapshot {
     pub config: AppConfig,
@@ -35,6 +41,7 @@ pub enum IpcCommand {
     GetTrafficSummary(i64),
     ClearTrafficHistory,
     GetRuntimeInfo,
+    TakeUiAction,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

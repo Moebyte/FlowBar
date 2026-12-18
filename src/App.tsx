@@ -29,6 +29,12 @@ import { AboutPage } from "./components/AboutPage";
 import { FlowBarIcon, FlowBarWordmark } from "./components/BrandLogos";
 
 type TabId = "overview" | "history" | "style" | "general" | "about";
+const VALID_TABS: readonly TabId[] = ["overview", "history", "style", "general", "about"];
+
+interface UiAction {
+  tab: string;
+  auto_check_update: boolean;
+}
 
 const EMPTY_METRICS: SystemMetrics = {
   upload_bps: 0,
@@ -54,6 +60,7 @@ const EMPTY_METRICS: SystemMetrics = {
 
 export function App() {
   const [tab, setTab] = useState<TabId>("overview");
+  const [updateCheckSeq, setUpdateCheckSeq] = useState(0);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS);
   const [adapters, setAdapters] = useState<NetworkAdapterInfo[]>([]);
@@ -87,6 +94,17 @@ export function App() {
 
     let unlistenMetrics: (() => void) | undefined;
     let unlistenConfig: (() => void) | undefined;
+    let unlistenUiAction: (() => void) | undefined;
+
+    const applyUiAction = (action: UiAction | null | undefined) => {
+      if (!action) return;
+      if ((VALID_TABS as readonly string[]).includes(action.tab)) {
+        setTab(action.tab as TabId);
+      }
+      if (action.auto_check_update) {
+        setUpdateCheckSeq((s) => s + 1);
+      }
+    };
 
     listen<SystemMetrics>("metrics-update", (ev) => {
       const m = ev.payload;
@@ -102,6 +120,13 @@ export function App() {
       unlistenConfig = fn;
     });
 
+    listen<UiAction>("ui-action", (ev) => {
+      applyUiAction(ev.payload);
+    }).then((fn) => {
+      unlistenUiAction = fn;
+      invoke<UiAction | null>("take_ui_action").then(applyUiAction).catch(() => {});
+    });
+
     const adapterPoll = setInterval(() => {
       invoke<NetworkAdapterInfo[]>("get_adapters").then(setAdapters).catch(() => {});
     }, 5000);
@@ -109,6 +134,7 @@ export function App() {
     return () => {
       unlistenMetrics?.();
       unlistenConfig?.();
+      unlistenUiAction?.();
       clearInterval(adapterPoll);
     };
   }, []);
@@ -259,7 +285,12 @@ export function App() {
             />
           )}
           {tab === "about" && config && (
-            <AboutPage config={config} lang={lang} onUpdate={handleUpdateConfig} />
+            <AboutPage
+              config={config}
+              lang={lang}
+              onUpdate={handleUpdateConfig}
+              autoCheckSeq={updateCheckSeq}
+            />
           )}
         </div>
       </main>

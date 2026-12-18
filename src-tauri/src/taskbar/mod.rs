@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 pub struct TaskbarCallbacks {
     pub on_open_dashboard: Arc<dyn Fn() + Send + Sync>,
+    pub on_check_update: Arc<dyn Fn() + Send + Sync>,
+    pub on_open_about: Arc<dyn Fn() + Send + Sync>,
     pub on_toggle_taskbar: Arc<dyn Fn() + Send + Sync>,
     pub on_toggle_autostart: Arc<dyn Fn() + Send + Sync>,
     pub on_select_nic: Arc<dyn Fn(Option<String>) + Send + Sync>,
@@ -77,8 +79,8 @@ mod win_impl {
     use crate::monitor::SystemMetrics;
     use crate::single_instance::show_dashboard_message_id;
     use crate::win_tray::win_tray::{
-        NativeTray, CMD_NIC_AUTO, CMD_NIC_BASE, CMD_OPEN_DASHBOARD, CMD_QUIT,
-        CMD_TOGGLE_AUTOSTART, CMD_TOGGLE_TASKBAR, WM_TRAY_CALLBACK,
+        NativeTray, CMD_CHECK_UPDATE, CMD_NIC_AUTO, CMD_NIC_BASE, CMD_OPEN_ABOUT,
+        CMD_OPEN_DASHBOARD, CMD_QUIT, CMD_TOGGLE_AUTOSTART, CMD_TOGGLE_TASKBAR, WM_TRAY_CALLBACK,
     };
     use parking_lot::RwLock;
     use std::ffi::c_void;
@@ -306,6 +308,8 @@ mod win_impl {
         if let Some(cmd) = state.tray.show_context_menu(&cfg, &adapters) {
             match cmd {
                 CMD_OPEN_DASHBOARD => (state.callbacks.on_open_dashboard)(),
+                CMD_CHECK_UPDATE => (state.callbacks.on_check_update)(),
+                CMD_OPEN_ABOUT => (state.callbacks.on_open_about)(),
                 CMD_TOGGLE_TASKBAR => {
                     (state.callbacks.on_toggle_taskbar)();
                     apply_layer_and_layout(hwnd, state, true);

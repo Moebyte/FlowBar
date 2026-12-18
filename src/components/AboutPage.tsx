@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   CheckCircle2,
@@ -32,6 +32,7 @@ interface Props {
   config: AppConfig;
   lang: LangCode;
   onUpdate: (next: AppConfig) => void;
+  autoCheckSeq?: number;
 }
 
 function compareSemver(a: string, b: string): number {
@@ -45,11 +46,13 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
+export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate, autoCheckSeq = 0 }) => {
   const t = TEXT[lang];
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [repoDraft, setRepoDraft] = useState(config.general.update_repo || "Moebyte/FlowBar");
   const [updateState, setUpdateState] = useState<UpdateResult>({ status: "idle" });
+  const updateCardRef = useRef<HTMLDivElement | null>(null);
+  const lastAutoCheckSeqRef = useRef(0);
 
   useEffect(() => {
     setRepoDraft(config.general.update_repo || "Moebyte/FlowBar");
@@ -95,6 +98,16 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
     }
 
     setUpdateState({ status: "checking" });
+    let activeVersion = runtime?.version;
+    if (!activeVersion) {
+      try {
+        const info = await invoke<RuntimeInfo>("get_runtime_info");
+        setRuntime(info);
+        activeVersion = info.version;
+      } catch {
+        activeVersion = currentVersion;
+      }
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
 
@@ -140,7 +153,7 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
         return;
       }
 
-      if (compareSemver(latest, currentVersion) > 0) {
+      if (compareSemver(latest, activeVersion) > 0) {
         setUpdateState({
           status: "available",
           latestVersion: latest,
@@ -151,7 +164,7 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
         setUpdateState({
           status: "up_to_date",
           latestVersion: latest,
-          message: t.about.upToDate(currentVersion),
+          message: t.about.upToDate(activeVersion),
         });
       }
     } catch {
@@ -165,6 +178,14 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
       });
     }
   };
+
+  useEffect(() => {
+    if (autoCheckSeq > 0 && autoCheckSeq !== lastAutoCheckSeqRef.current) {
+      lastAutoCheckSeqRef.current = autoCheckSeq;
+      updateCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      void handleCheckUpdate();
+    }
+  }, [autoCheckSeq]);
 
   return (
     <div className="space-y-5">
@@ -228,7 +249,10 @@ export const AboutPage: React.FC<Props> = ({ config, lang, onUpdate }) => {
       </div>
 
       {/* Online Update Card */}
-      <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/75">
+      <div
+        ref={updateCardRef}
+        className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800/80 dark:bg-slate-900/75"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-slate-100">
