@@ -34,6 +34,8 @@ pub struct TrafficStore {
     dirty: bool,
 }
 
+const MAX_TRAFFIC_RETENTION_DAYS: i64 = 400;
+
 impl TrafficStore {
     pub fn load() -> Self {
         let path = AppConfig::data_dir().join("traffic_history.json");
@@ -43,11 +45,29 @@ impl TrafficStore {
             .map(|f| f.days)
             .unwrap_or_default();
 
-        Self {
+        let mut store = Self {
             path,
             days,
             dirty: false,
+        };
+        store.prune_old_days();
+        store
+    }
+
+    fn prune_old_days(&mut self) {
+        let cutoff = (Local::now().date_naive() - Duration::days(MAX_TRAFFIC_RETENTION_DAYS))
+            .format("%Y-%m-%d")
+            .to_string();
+        let before = self.days.len();
+        self.days.retain(|day, _| day.as_str() >= cutoff.as_str());
+        if self.days.len() != before {
+            self.dirty = true;
         }
+    }
+
+    pub fn today_totals(&self) -> (u64, u64) {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        self.days.get(&today).copied().unwrap_or((0, 0))
     }
 
     pub fn record_delta(&mut self, up_delta: u64, down_delta: u64) {
@@ -55,10 +75,14 @@ impl TrafficStore {
             return;
         }
         let today = Local::now().format("%Y-%m-%d").to_string();
+        let is_new_day = !self.days.contains_key(&today);
         let entry = self.days.entry(today).or_insert((0, 0));
         entry.0 = entry.0.saturating_add(up_delta);
         entry.1 = entry.1.saturating_add(down_delta);
         self.dirty = true;
+        if is_new_day {
+            self.prune_old_days();
+        }
     }
 
     pub fn flush_if_dirty(&mut self) -> Result<(), String> {

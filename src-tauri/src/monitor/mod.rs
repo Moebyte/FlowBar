@@ -66,13 +66,11 @@ impl MetricsCollector {
         let net_s = self.net.sample(selected_interface);
         let sys_s = self.sys.sample();
 
-        // Lazy-initialize heavy collectors only when actually needed (low-spec PC friendly)
+        // Lazy-initialize heavy collectors once and keep them alive across UI/fullscreen pauses
+        // to avoid repeatedly loading/unloading GPU driver DLLs (nvml.dll / atiadlxx.dll) & PDH queries.
         let disk_s = if needs.need_disk {
             self.disk.get_or_insert_with(disk::DiskMonitor::new).sample()
         } else {
-            if self.disk.is_some() {
-                self.disk = None;
-            }
             disk::DiskSample::default()
         };
 
@@ -82,9 +80,6 @@ impl MetricsCollector {
             let list = mon.available_gpus();
             (sample, list)
         } else {
-            if self.gpu_temp.is_some() {
-                self.gpu_temp = None;
-            }
             (
                 gpu_temp::GpuTempSample {
                     temp_source: "按需休眠 (开启 GPU/温度显示后启用)".to_string(),

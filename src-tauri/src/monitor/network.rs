@@ -54,9 +54,15 @@ impl NetworkMonitor {
         let mut active_names: Vec<String> = Vec::new();
 
         for adapter in &adapters {
-            let prev = self.prev_bytes.get(&adapter.id).copied();
-            self.prev_bytes
-                .insert(adapter.id.clone(), (adapter.in_octets, adapter.out_octets));
+            let prev = if let Some(entry) = self.prev_bytes.get_mut(&adapter.id) {
+                let old = *entry;
+                *entry = (adapter.in_octets, adapter.out_octets);
+                Some(old)
+            } else {
+                self.prev_bytes
+                    .insert(adapter.id.clone(), (adapter.in_octets, adapter.out_octets));
+                None
+            };
 
             let include = match selected_id {
                 Some(id) if !id.is_empty() => adapter.id == id,
@@ -81,6 +87,12 @@ impl NetworkMonitor {
                     }
                 }
             }
+        }
+
+        // Prune disappeared virtual/VPN/USB adapters so prev_bytes stays bounded
+        if self.prev_bytes.len() > adapters.len() {
+            self.prev_bytes
+                .retain(|id, _| adapters.iter().any(|a| &a.id == id));
         }
 
         // If user selected Auto and no physical adapter was found, fallback to any active adapter

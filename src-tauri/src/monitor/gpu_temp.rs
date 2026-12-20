@@ -641,6 +641,7 @@ struct PdhGpuFallback {
     query: isize,
     counter: isize,
     initialized: bool,
+    buffer: Vec<u8>,
 }
 
 #[cfg(windows)]
@@ -672,6 +673,7 @@ impl PdhGpuFallback {
             query,
             counter,
             initialized,
+            buffer: Vec::new(),
         }
     }
 
@@ -701,8 +703,11 @@ impl PdhGpuFallback {
                 return Some(0.0);
             }
 
-            let mut buffer = vec![0u8; buf_size as usize];
-            let items_ptr = buffer.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+            let needed = buf_size as usize;
+            if self.buffer.len() < needed {
+                self.buffer.resize(needed, 0);
+            }
+            let items_ptr = self.buffer.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
             if PdhGetFormattedCounterArrayW(
                 self.counter,
                 PDH_FMT_DOUBLE,
@@ -752,11 +757,17 @@ impl Drop for PdhGpuFallback {
 // 4. Optional LibreHardwareMonitor HTTP JSON parser (user-configurable URL)
 // =========================================================================
 fn fetch_lhm_temps(url: &str) -> (Option<f32>, Option<f32>) {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     let url = url.trim();
     if url.is_empty() {
         return (None, None);
     }
-    let resp = match ureq::get(url).timeout(Duration::from_millis(300)).call() {
+    let agent = AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout(Duration::from_millis(300))
+            .build()
+    });
+    let resp = match agent.get(url).call() {
         Ok(r) => r,
         Err(_) => return (None, None),
     };

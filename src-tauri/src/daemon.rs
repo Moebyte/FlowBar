@@ -319,9 +319,9 @@ pub fn run_daemon() {
                     {
                         let mut store = trf_s.lock();
                         store.record_delta(d_up, d_down);
-                        let s = store.summary(7);
-                        sample.today_upload_bytes = s.today_upload;
-                        sample.today_download_bytes = s.today_download;
+                        let (today_up, today_down) = store.today_totals();
+                        sample.today_upload_bytes = today_up;
+                        sample.today_download_bytes = today_down;
 
                         if last_flush.elapsed() >= Duration::from_secs(30) {
                             let _ = store.flush_if_dirty();
